@@ -419,8 +419,9 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 .hero-club b { font-size: 14px; font-weight: 850; letter-spacing: .08em; }
 .hero-club span { font-size: 10px; font-weight: 700; letter-spacing: .07em; color: var(--gold); text-transform: uppercase; }
 .hero .dday { margin-left: auto; padding: 5px 10px; font-size: 11.5px; white-space: nowrap; flex: none; }
-.hero-me { flex: none; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.35); }
-.hero-me .avatar { width: 36px; height: 36px; font-size: 14px; }
+.hero-menu { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; color: #fff; background: rgba(255,255,255,.12); }
+.hero-menu:active { background: rgba(255,255,255,.24); }
+.hero-menu svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 .hero-hi { margin: 14px 0 14px; font-size: 22px; line-height: 1.3; font-weight: 800; letter-spacing: -0.03em; }
 .hero .dday { background: rgba(255,255,255,.12); border: 1px solid rgba(212,174,95,.45); }
 .hero .dday b { color: var(--gold-2); }
@@ -519,3 +520,14 @@ body.typing #view { padding-bottom: 45vh; }
 .log-cta.done small { color: var(--ink-2); opacity: 1; }
 .log-cta.done .lc-plus { background: var(--orange-soft); color: var(--orange); }
 .page-head .sub { font-size: 12.5px; color: var(--ink-3); font-weight: 650; margin-bottom: 4px; }
+
+/* 메뉴 버튼 (모든 탭 오른쪽 위) */
+.page-head .ph-r { display: flex; align-items: center; gap: 6px; }
+.menu-btn { width: 40px; height: 40px; color: var(--ink); margin-right: -6px; }
+.menu-btn svg { width: 24px; height: 24px; stroke-width: 2.2; }
+.page-head { align-items: center; }
+.page-head h1 + .sub, .page-head .sub { display: block; margin-top: 2px; }
+.guide-link { display: flex; align-items: center; gap: 10px; width: 100%; padding: 15px 16px; border-radius: 18px; background: var(--card); color: var(--ink); text-align: left; box-shadow: var(--shadow); }
+.guide-link b { flex: 1; font-size: 15px; font-weight: 750; }
+.guide-link svg { width: 18px; height: 18px; fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.guide-link:active { background: #F3EFE8; }

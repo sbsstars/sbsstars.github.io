@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=18';
+import { getApi, isDemo } from './api.js?v=19';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -29,6 +29,7 @@ const ICON = {
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
   left: '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
+  menu: '<svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
 };
@@ -388,7 +389,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=18" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=19" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -420,10 +421,10 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=18" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=19" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
-      <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
+      <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
     </div>
     <h1 class="hero-hi">${esc(S.me.name)}님,<br>${today.length ? '오늘 운동 완료! 🔥' : '오늘도 땀 흘려볼까요?'}</h1>
     <div class="hero-stats">
@@ -457,7 +458,9 @@ function viewHome() {
     ${S.mine === null ? '<div class="skeleton" style="height:60px"></div>'
       : today.length ? `<div class="list">${today.map((r) => recordItem(r)).join('')}</div>`
       : '<div class="empty"><span class="big-emoji">🌙</span>아직 오늘 기록이 없어요</div>'}
-  </section>`;
+  </section>
+
+  <button class="guide-link" data-action="menu"><span>📖</span><b>이벤트 안내 · 규칙</b>${ICON.right}</button>`;
 }
 
 /* ---------- 운동 기록하기 (홈 메인) ---------- */
@@ -467,7 +470,7 @@ function dateLabel(k) {
 }
 /* ---------- 기록 화면 (하단 가운데 ＋) ---------- */
 function viewLog() {
-  return `<div class="page-head"><h1>운동 기록하기</h1><span class="sub">1건 = 1회 · 단체 ${G().min}명↑ 각자 ${G().pts}회</span></div>
+  return `<div class="page-head"><div><h1>운동 기록하기</h1><span class="sub">1건 = 1회 · 단체 ${G().min}명↑ 각자 ${G().pts}회</span></div>${menuBtn()}</div>
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요.</div>' : ''}
   ${logCard()}`;
 }
@@ -630,7 +633,7 @@ function viewCal() {
   const st = streak(map);
 
   return `
-  <div class="page-head"><h1>내 운동 캘린더</h1>${st ? `<span class="streak">🔥 ${st}일 연속</span>` : ''}</div>
+  <div class="page-head"><h1>내 운동 캘린더</h1><div class="ph-r">${st ? `<span class="streak">🔥 ${st}일 연속</span>` : ''}${menuBtn()}</div></div>
   <section class="card">
     <div class="card-head">
       <div class="cal-nav">
@@ -666,7 +669,7 @@ function viewRank() {
   const rows = S.board[S.scope];
   const g = G();
   const head = `<div class="page-head"><h1>랭킹</h1>
-    <div class="seg"><button class="${S.scope === 'all' ? 'on' : ''}" data-action="scope" data-scope="all">전체</button><button class="${S.scope === 'week' ? 'on' : ''}" data-action="scope" data-scope="week">이번 주</button></div></div>`;
+    <div class="ph-r"><div class="seg"><button class="${S.scope === 'all' ? 'on' : ''}" data-action="scope" data-scope="all">전체</button><button class="${S.scope === 'week' ? 'on' : ''}" data-action="scope" data-scope="week">이번 주</button></div>${menuBtn()}</div></div>`;
   if (!rows) return head + '<div class="skeleton" style="height:230px;border-radius:26px"></div><div class="skeleton" style="height:300px"></div>';
 
   const ranked = rows.filter((r) => r.total > 0);
@@ -712,7 +715,7 @@ function viewRank() {
 /* ================================================================== */
 function viewFeed() {
   const f = S.feed;
-  const head = `<div class="page-head"><h1>운동 피드</h1><button class="icon-btn" data-action="refresh-feed" aria-label="새로고침">${ICON.refresh}</button></div>`;
+  const head = `<div class="page-head"><h1>운동 피드</h1><div class="ph-r"><button class="icon-btn" data-action="refresh-feed" aria-label="새로고침">${ICON.refresh}</button>${menuBtn()}</div></div>`;
   if (!f) return head + '<div class="skeleton" style="height:320px"></div>';
   return `${head}
   ${f.length ? f.map((s) => `<article class="card feed-card">
@@ -736,9 +739,9 @@ function viewInfo() {
   const total = parseDay(evEnd()) - start;
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
-  <div class="admin-head"><button class="icon-btn" data-action="tab" data-tab="home" aria-label="홈으로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
+  <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=18" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=19" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -908,7 +911,16 @@ function logout() {
 /* ================================================================== */
 /*  액션                                                               */
 /* ================================================================== */
+function menuBtn() { return `<button class="icon-btn menu-btn" data-action="menu" aria-label="메뉴">${ICON.menu}</button>`; }
+
 const actions = {
+  menu() {
+    if (S.tab !== 'info') S.infoFrom = S.tab;
+    S.tab = 'info'; window.scrollTo({ top: 0 }); render();
+  },
+  'menu-back'() {
+    actions.tab({ dataset: { tab: S.infoFrom && S.infoFrom !== 'info' ? S.infoFrom : 'home' } });
+  },
 
   tab(el) {
     S.tab = el.dataset.tab;
