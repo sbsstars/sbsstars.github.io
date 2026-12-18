@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=16';
+import { getApi, isDemo } from './api.js?v=17';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -365,7 +365,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=16" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=17" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -397,7 +397,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=16" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=17" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
@@ -412,7 +412,12 @@ function viewHome() {
   ${S.notice ? `<div class="notice-card"><b>📢 공지</b><p>${esc(S.notice)}</p></div>` : ''}
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요. 다른 참가자는 가짜 데이터예요.</div>' : ''}
 
-  ${logCard()}
+  <button class="log-cta ${today.length ? 'done' : ''}" data-action="tab" data-tab="log">
+    <span class="lc-ico">${today.length ? '🔥' : '📸'}</span>
+    <span class="lc-txt"><b>${today.length ? `오늘 ${today.reduce((a, r) => a + (r.credited || r.points || 0), 0) || today.length}회 기록 완료!` : '오늘 운동 기록하기'}</b>
+      <small>${today.length ? '하나 더 기록하기 · 하루에 몇 번이든 OK' : '사진 한 장이면 끝 · 4명 이상 단체면 각자 3회'}</small></span>
+    <span class="lc-plus">＋</span>
+  </button>
 
   <section class="card">
     <div class="card-head"><h2>이번 주</h2><span class="sub">${wTotal}회</span></div>
@@ -437,6 +442,13 @@ function dateLabel(k) {
   const tk = todayKey(), yest = ymd(new Date(Date.now() - DAY));
   return k === tk ? '오늘' : k === yest ? '어제' : `${parseDay(k).getMonth() + 1}/${parseDay(k).getDate()}`;
 }
+/* ---------- 기록 화면 (하단 가운데 ＋) ---------- */
+function viewLog() {
+  return `<div class="page-head"><h1>운동 기록하기</h1><span class="sub">1건 = 1회 · 단체 ${G().min}명↑ 각자 ${G().pts}회</span></div>
+  ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요.</div>' : ''}
+  ${logCard()}`;
+}
+
 /* ---------- 종목: 자주 쓰는 순서 + 똑똑한 검색 ---------- */
 // 내가 많이 기록한 종목 → 최근에 쓴 종목 → 기본 순서
 function sportsByUse() {
@@ -535,7 +547,6 @@ function logCard() {
   const size = f.members.length + 1;
   const off = S.config && !inEvent(f.date);
   return `<section class="card log" id="log">
-    <div class="card-head"><h2>운동 기록하기</h2><span class="sub">1건 = 1회</span></div>
     <div class="chips">
       <button class="chip search" data-action="sport-search" aria-label="종목 찾기">🔍</button>
       ${sportsByUse().map((s) => `<button class="chip ${cur && s.id === cur.id ? 'on' : ''}" data-action="sport" data-id="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join('')}
@@ -702,8 +713,9 @@ function viewInfo() {
   const total = parseDay(evEnd()) - start;
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
+  <div class="admin-head"><button class="icon-btn" data-action="tab" data-tab="home" aria-label="홈으로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=16" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=17" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -765,7 +777,7 @@ function viewInfo() {
 /* ================================================================== */
 /*  렌더 & 데이터 로딩                                                   */
 /* ================================================================== */
-const VIEWS = { home: viewHome, cal: viewCal, rank: viewRank, feed: viewFeed, info: viewInfo, admin: viewAdmin };
+const VIEWS = { log: viewLog, home: viewHome, cal: viewCal, rank: viewRank, feed: viewFeed, info: viewInfo, admin: viewAdmin };
 function render() {
   const view = $('#view');
   const bar = $('#tabbar');
@@ -779,7 +791,7 @@ function render() {
     if (chipX != null) chips.scrollLeft = chipX;
     else { const on = chips.querySelector('.on'); if (on && on.offsetLeft > chips.clientWidth - 60) chips.scrollLeft = on.offsetLeft - 18; }
   }
-  bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === (S.tab === 'admin' ? 'info' : S.tab)));
+  bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
 }
 const rerender = (...tabs) => { if (S.me && tabs.includes(S.tab)) render(); };
 
@@ -973,14 +985,14 @@ const actions = {
       if (f.preview) URL.revokeObjectURL(f.preview);
       Object.assign(f, { date: todayKey(), file: null, preview: null, memo: '', members: [] });
       S.day = saved.day;
+      S.tab = 'home'; window.scrollTo({ top: 0 });
       render(); refreshAll();
       showDone(saved, members);
     } catch (err) { handleErr(err); busy(el, false); }
   },
   'log-day'(el) {
     S.form.date = el.dataset.day;
-    actions.tab({ dataset: { tab: 'home' } });
-    requestAnimationFrame(() => $('#log')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    actions.tab({ dataset: { tab: 'log' } });
   },
 
   a2hs() {

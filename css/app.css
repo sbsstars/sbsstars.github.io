@@ -495,3 +495,27 @@ body.typing #view { padding-bottom: 45vh; }
 .sp-tile b { font-size: 13px; font-weight: 700; color: var(--ink); text-align: center; word-break: keep-all; }
 .sp-tile.on { background: var(--orange-soft); border-color: var(--orange); }
 .sp-add { width: 100%; border-style: dashed; }
+
+/* ---------- 하단 가운데 ＋ 기록 버튼 ---------- */
+#tabbar { overflow: visible; }
+#tabbar .tab-log { position: relative; color: var(--orange); }
+#tabbar .tab-log i { width: 54px; height: 54px; margin-top: -26px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(160deg, var(--orange-2), var(--orange)); box-shadow: 0 8px 18px rgba(240,124,0,.38), 0 0 0 4px #fff; transition: transform .15s; }
+#tabbar .tab-log i svg { width: 26px; height: 26px; stroke: #fff; stroke-width: 2.8; }
+#tabbar .tab-log:active i { transform: scale(.93); }
+#tabbar .tab-log.on i { background: linear-gradient(160deg, var(--brand-2), var(--brand)); box-shadow: 0 8px 18px rgba(10,42,77,.35), 0 0 0 4px #fff; }
+#tabbar .tab-log.on { color: var(--brand); }
+
+/* 홈: 기록하기 바로가기 카드 */
+.log-cta { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 16px 16px 16px 18px; border-radius: 22px;
+  background: linear-gradient(135deg, #FF9A2E, var(--orange) 55%, #E06A00); color: #fff; box-shadow: 0 12px 26px rgba(240,124,0,.3); }
+.log-cta:active { transform: scale(.99); }
+.log-cta .lc-ico { font-size: 30px; line-height: 1; }
+.log-cta .lc-txt { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.log-cta b { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; }
+.log-cta small { font-size: 12.5px; font-weight: 600; opacity: .9; }
+.log-cta .lc-plus { width: 38px; height: 38px; border-radius: 50%; background: rgba(255,255,255,.22); display: grid; place-items: center; font-size: 22px; font-weight: 700; flex: none; }
+.log-cta.done { background: #fff; color: var(--ink); box-shadow: var(--shadow); }
+.log-cta.done small { color: var(--ink-2); opacity: 1; }
+.log-cta.done .lc-plus { background: var(--orange-soft); color: var(--orange); }
+.page-head .sub { font-size: 12.5px; color: var(--ink-3); font-weight: 650; margin-bottom: 4px; }
