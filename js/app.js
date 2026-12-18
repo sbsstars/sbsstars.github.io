@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=9';
+import { getApi, isDemo } from './api.js?v=10';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -154,15 +154,50 @@ window.addEventListener('popstate', () => {
   if (ignorePop) { ignorePop--; return; }
   const lb = document.querySelector('.lightbox');
   if (lb) { lb.remove(); if (sheetHist) history.pushState({ sheet: 1 }, ''); return; }
-  if (sheetHist) { sheetHist = false; closeSheet(); }
+  if (closeDialog()) return;
+  if (sheetHist) { sheetHist = false; closeSheet(); return; }
+  if (S.tab === 'admin') { S.tab = 'info'; window.scrollTo({ top: 0 }); render(); }
 });
-function confirmSheet(title, desc, okText = '확인', danger = false) {
+// 가운데 뜨는 확인 창 (대화상자)
+let dialogDone = null;
+function openDialog(html) {
+  closeDialog();
+  const el = document.createElement('div');
+  el.className = 'dialog-root';
+  el.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  el.onclick = (e) => { if (e.target === el) closeDialog(); };
+  return el.querySelector('.dialog');
+}
+function closeDialog(value = false) {
+  const el = document.querySelector('.dialog-root');
+  if (!el) return false;
+  el.remove();
+  const f = dialogDone; dialogDone = null;
+  if (f) f(value);
+  return true;
+}
+function confirmDialog(title, desc, okText = '확인', danger = false) {
   return new Promise((resolve) => {
-    const sh = openSheet(`<h3>${title}</h3><p class="muted">${desc}</p>
-      <div class="row"><button class="btn ghost" data-no>취소</button><button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${okText}</button></div>`,
-    { onClose: () => resolve(false) });
-    sh.querySelector('[data-no]').onclick = () => closeSheet();
-    sh.querySelector('[data-yes]').onclick = () => { closeSheet(true); resolve(true); };
+    const d = openDialog(`<h3>${esc(title)}</h3>${desc ? `<p>${desc}</p>` : ''}
+      <div class="row"><button class="btn ghost" data-no>취소</button><button class="btn ${danger ? 'danger' : 'primary'}" data-yes>${esc(okText)}</button></div>`);
+    dialogDone = resolve;
+    d.querySelector('[data-no]').onclick = () => closeDialog(false);
+    d.querySelector('[data-yes]').onclick = () => closeDialog(true);
+  });
+}
+function promptDialog(title, desc, value = '') {
+  return new Promise((resolve) => {
+    const d = openDialog(`<h3>${esc(title)}</h3>${desc ? `<p>${esc(desc)}</p>` : ''}
+      <input class="input" maxlength="20" value="${esc(value)}" autocomplete="off">
+      <div class="row"><button class="btn ghost" data-no>취소</button><button class="btn primary" data-yes>확인</button></div>`);
+    dialogDone = resolve;
+    const inp = d.querySelector('input');
+    setTimeout(() => { inp.focus(); inp.select(); }, 50);
+    d.querySelector('[data-no]').onclick = () => closeDialog(null);
+    d.querySelector('[data-yes]').onclick = () => closeDialog(inp.value.trim() || null);
+    inp.onkeydown = (e) => { if (e.key === 'Enter') closeDialog(inp.value.trim() || null); };
   });
 }
 function busy(btn, on) {
@@ -634,7 +669,7 @@ function viewInfo() {
 /* ================================================================== */
 /*  렌더 & 데이터 로딩                                                   */
 /* ================================================================== */
-const VIEWS = { home: viewHome, cal: viewCal, rank: viewRank, feed: viewFeed, info: viewInfo };
+const VIEWS = { home: viewHome, cal: viewCal, rank: viewRank, feed: viewFeed, info: viewInfo, admin: viewAdmin };
 function render() {
   const view = $('#view');
   const bar = $('#tabbar');
@@ -648,7 +683,7 @@ function render() {
     if (chipX != null) chips.scrollLeft = chipX;
     else { const on = chips.querySelector('.on'); if (on && on.offsetLeft > chips.clientWidth - 60) chips.scrollLeft = on.offsetLeft - 18; }
   }
-  bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === (S.tab === 'admin' ? 'info' : S.tab)));
 }
 const rerender = (...tabs) => { if (S.me && tabs.includes(S.tab)) render(); };
 
@@ -760,9 +795,9 @@ const actions = {
   scope(el) { S.scope = el.dataset.scope; render(); loadBoard(S.scope); },
   'refresh-rank'() { loadBoard(S.scope); toast('랭킹을 새로고침했어요'); },
   'refresh-feed'() { loadFeed(); },
-  logout() { confirmSheet('로그아웃할까요?', '이름과 PIN으로 언제든 다시 들어올 수 있어요.', '로그아웃', true).then((ok) => ok && logout()); },
+  logout() { confirmDialog('로그아웃할까요?', '이름과 PIN으로 언제든 다시 들어올 수 있어요.', '로그아웃', true).then((ok) => ok && logout()); },
   'reset-demo'() {
-    confirmSheet('데모 데이터를 초기화할까요?', '이 브라우저에 저장된 데모 기록이 모두 지워져요.', '초기화', true).then((ok) => {
+    confirmDialog('데모 데이터를 초기화할까요?', '이 브라우저에 저장된 데모 기록이 모두 지워져요.', '초기화', true).then((ok) => {
       if (!ok) return;
       api.resetDemo(); localStorage.removeItem('wc_token'); location.reload();
     });
@@ -774,7 +809,7 @@ const actions = {
     const desc = r.group_id && r.mine
       ? `내가 올린 단체 기록이라 <b>함께한 ${r.group_size - 1}명의 기록도 함께 삭제</b>돼요.`
       : r.group_id ? '단체 기록에서 내 기록만 빠지고, 다른 사람 기록은 그대로예요.' : '삭제하면 랭킹에서도 빠지고 되돌릴 수 없어요.';
-    if (!(await confirmSheet('이 기록을 삭제할까요?', desc, '삭제', true))) return;
+    if (!(await confirmDialog('이 기록을 삭제할까요?', desc, '삭제', true))) return;
     try { await api.deleteRecord(S.token, r.id); toast('삭제했어요'); refreshAll(); }
     catch (e) { handleErr(e); }
   },
@@ -866,7 +901,8 @@ const actions = {
     if (isIOS) history.replaceState({ sheet: 1 }, '', `${location.pathname}?k=${S.token}${S.code ? `&c=${encodeURIComponent(S.code)}` : ''}`);
   },
 
-  admin() { adminSheet(); },
+  admin() { openAdmin(); },
+  'admin-back'() { history.back(); },
 };
 
 /** 함께한 사람 고르기 */
@@ -928,135 +964,158 @@ function showDone(r, members) {
   sh.querySelector('[data-rank]').onclick = () => { closeSheet(); actions.tab({ dataset: { tab: 'rank' } }); };
 }
 
-function adminSheet() {
-  let code = sessionStorage.getItem('wc_admin') || '';
-  let mode = 'people', rows = [], people = [], open = null, term = '';
-  const sh = openSheet(`<h3>운영진 메뉴</h3>
-    <div id="a-login"><p class="muted">회원 등록·관리, 기록 무효 처리, 공지, 최종 순위 다운로드를 할 수 있어요.</p>
-      <div class="row"><input class="input" id="a-code" type="password" placeholder="관리자 코드" style="flex:2"><button class="btn dark" data-go>확인</button></div></div>
-    <div id="a-body"></div>`);
-  const body = sh.querySelector('#a-body'), login = sh.querySelector('#a-login');
-  const tabs = () => `<div class="admin-tabs">
-      ${[['people', '👥 회원'], ['records', '📋 기록'], ['notice', '📢 공지']].map(([k, l]) => `<button class="btn ghost small ${mode === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}
-    </div>`;
-  const personRow = (p) => `<div class="p-admin ${open === p.id ? 'open' : ''}">
-      <div class="p-admin-main" data-open="${esc(p.id)}">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
+/* ---------- 운영진 페이지 ---------- */
+const A = { code: sessionStorage.getItem('wc_admin') || '', mode: 'people', rows: null, people: null, open: null, term: '' };
+
+function viewAdmin() {
+  const head = `<div class="admin-head"><button class="icon-btn" data-action="admin-back" aria-label="뒤로">${ICON.left}</button><h1>운영진 메뉴</h1></div>`;
+  if (!A.code) {
+    return `${head}<section class="card stack" id="admin">
+      <p class="muted">회원 등록·관리, 기록 무효 처리, 공지, 최종 순위 다운로드를 할 수 있어요.</p>
+      <input class="input" id="a-code" type="password" placeholder="관리자 코드" autocomplete="off">
+      <button class="btn dark big" data-a="go">확인</button></section>`;
+  }
+  const tabs = `<div class="seg admin-tabs">${[['people', '👥 회원'], ['records', '📋 기록'], ['notice', '📢 공지']]
+    .map(([k, l]) => `<button class="${A.mode === k ? 'on' : ''}" data-a="mode" data-mode="${k}">${l}</button>`).join('')}</div>`;
+  return `${head}<div id="admin" class="stack">${tabs}${A.mode === 'people' ? adminPeople() : A.mode === 'notice' ? adminNotice() : adminRecords()}</div>`;
+}
+function adminPeople() {
+  if (!A.people) return '<div class="skeleton" style="height:200px"></div>';
+  const people = A.people;
+  const pins = people.filter((p) => p.has_pin).length, idle = people.filter((p) => !p.records).length;
+  const shown = A.term ? people.filter((p) => p.name.includes(A.term)) : people;
+  const row = (p) => `<div class="p-admin ${A.open === p.id ? 'open' : ''}">
+      <div class="p-admin-main" data-a="open" data-id="${esc(p.id)}">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
         <small>${p.total}회 인정 · 기록 ${p.records}건${p.last_day ? ` · 최근 ${mdw(p.last_day)}` : ''}</small></div>
         <span class="tag ${p.locked ? 'red' : p.has_pin ? '' : 'gray'}">${p.locked ? '🔒 잠김' : p.has_pin ? 'PIN 설정' : '첫 로그인 전'}</span></div>
-      ${open === p.id ? `<div class="p-admin-act">
-        <button class="btn small ghost" data-rename="${esc(p.id)}" data-name="${esc(p.name)}">이름 변경</button>
-        ${p.has_pin || p.locked ? `<button class="btn small ghost" data-reset="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}
-        <button class="btn small danger" data-del="${esc(p.id)}" data-name="${esc(p.name)}" data-n="${p.records}">삭제</button></div>` : ''}
+      ${A.open === p.id ? `<div class="p-admin-act">
+        <button class="btn small ghost" data-a="rename" data-id="${esc(p.id)}" data-name="${esc(p.name)}">이름 변경</button>
+        ${p.has_pin || p.locked ? `<button class="btn small ghost" data-a="reset" data-id="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}
+        <button class="btn small danger" data-a="del" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-n="${p.records}">삭제</button></div>` : ''}
     </div>`;
-  const draw = () => {
-    if (!code) { login.hidden = false; body.innerHTML = ''; return; }
-    login.hidden = true;
-    if (mode === 'people') {
-      const pins = people.filter((p) => p.has_pin).length, idle = people.filter((p) => !p.records).length;
-      const shown = term ? people.filter((p) => p.name.includes(term)) : people;
-      body.innerHTML = `${tabs()}
-        <div class="a-stats"><div><b>${people.length}</b><small>회원</small></div><div><b>${pins}</b><small>로그인 완료</small></div><div><b>${idle}</b><small>기록 없음</small></div></div>
-        <div class="a-add"><textarea class="input" id="a-names" rows="2" placeholder="등록할 이름 (여러 명은 줄바꿈·쉼표로 구분)"></textarea>
-          <button class="btn primary" data-add>회원 등록</button></div>
-        <input class="input" id="a-q" type="search" placeholder="🔍 회원 검색" value="${esc(term)}" autocomplete="off">
-        <div class="p-admin-list">${shown.map(personRow).join('') || '<div class="empty">회원이 없어요. 위에서 이름을 등록하세요.</div>'}</div>
-        <p class="hint">처음 들어올 때 입력한 4자리가 그 회원의 PIN이 돼요. 이름을 누르면 변경·PIN 초기화·삭제를 할 수 있어요.</p>`;
-      const q = body.querySelector('#a-q');
-      q.oninput = () => { term = q.value.trim(); const pos = q.selectionStart; draw(); const n = body.querySelector('#a-q'); n.focus(); n.setSelectionRange(pos, pos); };
-      return;
-    }
-    if (mode === 'notice') {
-      body.innerHTML = `${tabs()}
-        <p class="hint">홈 화면 맨 위에 모든 회원에게 보여요. 비우고 저장하면 공지가 내려가요.</p>
-        <textarea class="input" id="a-notice" rows="4" maxlength="300" placeholder="예) 이번 주 금요일 19시 정기 농구! 단체 인증 잊지 마세요 🏀">${esc(S.notice || '')}</textarea>
-        <div class="row" style="margin-top:8px"><button class="btn ghost" data-notice-clear>공지 내리기</button><button class="btn primary" data-notice-save>공지 저장</button></div>`;
-      return;
-    }
-    body.innerHTML = `${tabs()}<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
-      <p class="hint">최근 기록 ${rows.length}건 · 부적절하거나 중복된 인증은 무효 처리하세요. 단체 기록은 전원이 함께 처리돼요.</p>
-      ${rows.map((s) => `<div class="admin-row ${s.status === 'void' ? 'void' : ''}">
+  return `<div class="a-stats"><div><b>${people.length}</b><small>회원</small></div><div><b>${pins}</b><small>로그인 완료</small></div><div><b>${idle}</b><small>기록 없음</small></div></div>
+    <section class="card stack">
+      <div class="card-head"><h2>회원 등록</h2></div>
+      <textarea class="input a-names" id="a-names" rows="3" placeholder="이름을 입력하세요. 여러 명은 줄바꿈이나 쉼표로 구분해요."></textarea>
+      <button class="btn primary" data-a="add">등록하기</button>
+      <p class="hint">처음 들어올 때 입력한 4자리가 그 회원의 PIN이 돼요.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>회원 목록</h2><span class="sub">${shown.length}명</span></div>
+      <input class="input" id="a-q" type="search" placeholder="🔍 회원 검색" value="${esc(A.term)}" autocomplete="off">
+      <div class="p-admin-list">${shown.map(row).join('') || '<div class="empty">회원이 없어요.</div>'}</div>
+      <p class="hint" style="margin-top:10px">이름을 누르면 이름 변경·PIN 초기화·삭제를 할 수 있어요.</p>
+    </section>`;
+}
+function adminNotice() {
+  return `<section class="card stack">
+    <div class="card-head"><h2>홈 공지</h2></div>
+    <p class="hint">홈 화면 맨 위에 모든 회원에게 보여요. 비우고 저장하면 공지가 내려가요.</p>
+    <textarea class="input a-names" id="a-notice" rows="5" maxlength="300" placeholder="예) 이번 주 금요일 19시 정기 농구! 단체 인증 잊지 마세요 🏀">${esc(S.notice || '')}</textarea>
+    <div class="row"><button class="btn ghost" data-a="notice" data-clear="1">공지 내리기</button><button class="btn primary" data-a="notice">공지 저장</button></div>
+  </section>`;
+}
+function adminRecords() {
+  if (!A.rows) return '<div class="skeleton" style="height:200px"></div>';
+  return `<div class="row"><button class="btn ghost small" data-a="csv">📥 순위 CSV 다운로드</button><button class="btn ghost small" data-a="reload">새로고침</button></div>
+    <section class="card">
+      <div class="card-head"><h2>최근 기록</h2><span class="sub">${A.rows.length}건</span></div>
+      <p class="hint" style="margin-bottom:6px">부적절하거나 중복된 인증은 무효 처리하세요. 단체 기록은 전원이 함께 처리돼요.</p>
+      ${A.rows.map((s) => `<div class="admin-row ${s.status === 'void' ? 'void' : ''}">
         <div class="s-body"><div class="s-title"><b>${esc(s.creator_name)}</b> <span>${esc(s.sport_emoji)} ${esc(s.sport_name)}</span>
           ${s.status === 'void' ? '<span class="tag red">무효</span>' : ''}${s.group_size > 1 ? `<span class="tag">👥 ${s.group_size}명</span>` : ''}${s.in_period ? '' : '<span class="tag gray">연습</span>'}</div>
           <small>${mdw(s.day)} · ${timeAgo(s.created_at)} 등록</small>
           ${s.group_size > 1 ? `<small>${esc(s.members.join(', '))}</small>` : ''}</div>
         <div class="s-photos">${thumb(s.photo)}</div>
-        <button class="btn small ${s.status === 'void' ? 'ghost' : 'danger'}" data-toggle="${esc(s.item_id)}" data-status="${s.status === 'void' ? 'ok' : 'void'}">${s.status === 'void' ? '복구' : '무효'}</button>
-      </div>`).join('')}`;
-  };
-  const load = async () => {
-    if (mode === 'people') people = await api.adminParticipants(code);
-    else if (mode === 'records') rows = await api.adminRecords(code);
-    draw();
-  };
-  const run = async (btn, fn) => {
-    if (btn) busy(btn, true);
-    try { await fn(); } catch (err) { handleErr(err); if (btn?.isConnected) busy(btn, false); }
-  };
-  sh.querySelector('[data-go]').onclick = (e) => run(e.currentTarget, async () => {
-    const c = sh.querySelector('#a-code').value.trim();
-    await api.adminCheck(c);
-    code = c; sessionStorage.setItem('wc_admin', c);
-    await load();
-  });
-  sh.querySelector('#a-code').onkeydown = (e) => { if (e.key === 'Enter') sh.querySelector('[data-go]').click(); };
-  body.onclick = async (e) => {
-    const t = (sel) => e.target.closest(sel);
-    let el;
-    if ((el = t('[data-mode]'))) { mode = el.dataset.mode; open = null; return run(null, load); }
-    if ((el = t('[data-open]'))) { open = open === el.dataset.open ? null : el.dataset.open; return draw(); }
-    if ((el = t('[data-add]'))) {
-      const names = body.querySelector('#a-names').value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+        <button class="btn small ${s.status === 'void' ? 'ghost' : 'danger'}" data-a="toggle" data-id="${esc(s.item_id)}" data-status="${s.status === 'void' ? 'ok' : 'void'}">${s.status === 'void' ? '복구' : '무효'}</button>
+      </div>`).join('') || '<div class="empty">아직 기록이 없어요.</div>'}
+    </section>`;
+}
+const adminDraw = () => { if (S.tab === 'admin') render(); };
+async function adminLoad() {
+  if (!A.code) return;
+  try {
+    if (A.mode === 'people') A.people = await api.adminParticipants(A.code);
+    else if (A.mode === 'records') A.rows = await api.adminRecords(A.code);
+  } catch (err) {
+    if (/관리자 코드/.test(err.message)) { A.code = ''; sessionStorage.removeItem('wc_admin'); }
+    handleErr(err);
+  }
+  adminDraw();
+}
+function openAdmin() {
+  S.tab = 'admin';
+  history.pushState({ admin: 1 }, '');
+  window.scrollTo({ top: 0 });
+  render();
+  if (A.code) adminLoad();
+  else setTimeout(() => $('#a-code')?.focus(), 50);
+}
+async function adminAction(el) {
+  const d = el.dataset;
+  const run = async (fn) => { busy(el, true); try { await fn(); } catch (err) { handleErr(err); } finally { if (el.isConnected) busy(el, false); } };
+  switch (d.a) {
+    case 'go': return run(async () => {
+      const c = $('#a-code').value.trim();
+      await api.adminCheck(c);
+      A.code = c; sessionStorage.setItem('wc_admin', c); A.people = A.rows = null;
+      adminDraw(); await adminLoad();
+    });
+    case 'mode': A.mode = d.mode; A.open = null; adminDraw(); return adminLoad();
+    case 'open': A.open = A.open === d.id ? null : d.id; return adminDraw();
+    case 'add': {
+      const names = $('#a-names').value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
       if (!names.length) return toast('등록할 이름을 입력해 주세요');
-      return run(el, async () => {
-        const r = await api.adminAddParticipants(code, names);
-        S.people = null;
-        await load();
-        toast(`${r.added.length}명 등록${r.skipped.length ? ` · 이미 있음: ${r.skipped.join(', ')}` : ''}`);
+      return run(async () => {
+        const r = await api.adminAddParticipants(A.code, names);
+        S.people = null; await adminLoad();
+        toast(`${r.added.length}명 등록했어요${r.skipped.length ? ` · 이미 있음: ${r.skipped.join(', ')}` : ''}`);
       });
     }
-    if ((el = t('[data-rename]'))) {
-      const name = prompt('새 이름 (기록은 그대로 유지돼요)', el.dataset.name);
-      if (!name || name.trim() === el.dataset.name) return;
-      return run(el, async () => { await api.adminRename(code, el.dataset.rename, name.trim()); S.people = null; await load(); refreshAll(); toast('이름을 바꿨어요'); });
+    case 'rename': {
+      const name = await promptDialog('이름 변경', '기록은 그대로 유지돼요.', d.name);
+      if (!name || name === d.name) return;
+      return run(async () => { await api.adminRename(A.code, d.id, name); S.people = null; await adminLoad(); refreshAll(); toast('이름을 바꿨어요'); });
     }
-    if ((el = t('[data-reset]'))) {
-      if (!confirm(`${el.dataset.name}님의 PIN을 초기화할까요?\n다음 로그인 때 새로 입력한 번호가 PIN이 돼요.`)) return;
-      return run(el, async () => { await api.adminResetPin(code, el.dataset.reset); await load(); toast('PIN을 초기화했어요'); });
+    case 'reset':
+      if (!await confirmDialog(`${d.name}님의 PIN을 초기화할까요?`, '다음 로그인 때 새로 입력한 번호가 PIN이 돼요.', '초기화')) return;
+      return run(async () => { await api.adminResetPin(A.code, d.id); await adminLoad(); toast('PIN을 초기화했어요'); });
+    case 'del':
+      if (!await confirmDialog(`${d.name}님을 삭제할까요?`, Number(d.n) ? `이 회원의 기록 ${d.n}건도 함께 삭제돼요.` : '아직 기록이 없는 회원이에요.', '삭제', true)) return;
+      return run(async () => { await api.adminDelete(A.code, d.id); A.open = null; S.people = null; await adminLoad(); refreshAll(); toast('삭제했어요'); });
+    case 'notice': {
+      const text = d.clear ? '' : $('#a-notice').value;
+      return run(async () => { await api.adminSetNotice(A.code, text); S.notice = text.trim() || null; adminDraw(); toast(text.trim() ? '공지를 올렸어요' : '공지를 내렸어요'); });
     }
-    if ((el = t('[data-del]'))) {
-      const n = Number(el.dataset.n);
-      if (!confirm(`${el.dataset.name}님을 삭제할까요?${n ? `\n이 회원의 기록 ${n}건도 함께 삭제돼요.` : ''}`)) return;
-      return run(el, async () => { await api.adminDelete(code, el.dataset.del); open = null; S.people = null; await load(); refreshAll(); toast('삭제했어요'); });
-    }
-    if ((el = t('[data-notice-save]')) || (el = t('[data-notice-clear]'))) {
-      const text = el.dataset.noticeClear !== undefined ? '' : body.querySelector('#a-notice').value;
-      return run(el, async () => { await api.adminSetNotice(code, text); S.notice = text.trim() || null; render(); draw(); toast(text.trim() ? '공지를 올렸어요' : '공지를 내렸어요'); });
-    }
-    if ((el = t('[data-toggle]'))) {
-      return run(el, async () => { await api.adminSetStatus(code, el.dataset.toggle, el.dataset.status); await load(); refreshAll(); toast('처리했어요'); });
-    }
-    if (t('[data-reload]')) return run(null, load);
-    if (t('[data-csv]')) {
-      return run(null, async () => {
-        const board = await api.leaderboard(S.token, 'all');
-        const lines = [['순위', '이름', '인정횟수', '기록 수', '단체 인증', '운동일수']]
-          .concat(board.map((r) => [r.total ? r.rank : '', r.name, r.total, r.records, r.groups, r.days]));
-        const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        a.download = `겨울챌린지_순위_${todayKey()}.csv`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      });
-    }
-  };
-  if (code) {
-    run(null, async () => {
-      try { await load(); } catch (err) { code = ''; sessionStorage.removeItem('wc_admin'); draw(); throw err; }
+    case 'toggle': return run(async () => { await api.adminSetStatus(A.code, d.id, d.status); await adminLoad(); refreshAll(); toast('처리했어요'); });
+    case 'reload': return run(adminLoad);
+    case 'csv': return run(async () => {
+      const board = await api.leaderboard(S.token, 'all');
+      const lines = [['순위', '이름', '인정횟수', '기록 수', '단체 인증', '운동일수']]
+        .concat(board.map((r) => [r.total ? r.rank : '', r.name, r.total, r.records, r.groups, r.days]));
+      const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = `겨울챌린지_순위_${todayKey()}.csv`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     });
   }
-  draw();
 }
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('#admin [data-a]');
+  if (el && S.tab === 'admin') adminAction(el);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'a-code') $('[data-a="go"]')?.click();
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'a-q') return;
+  A.term = e.target.value.trim();
+  const pos = e.target.selectionStart;
+  adminDraw();
+  const q = $('#a-q'); q.focus(); q.setSelectionRange(pos, pos);
+});
 
 /* ================================================================== */
 /*  이벤트 바인딩                                                        */
