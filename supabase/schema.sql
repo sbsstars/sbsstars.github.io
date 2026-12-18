@@ -1,5 +1,5 @@
 -- =====================================================================
---  겨울 운동 챌린지 — Supabase 스키마 (v2: 횟수 기준)
+--  겨울 운동 챌린지 — Supabase 스키마 (v3: 횟수 기준 + PIN 로그인)
 --  Supabase 대시보드 > SQL Editor 에 이 파일 전체를 붙여넣고 Run.
 --  (여러 번 실행해도 안전하도록 작성됨. 초대코드·관리자 코드·참가자는 유지됨)
 --
@@ -46,6 +46,13 @@ create table if not exists participants (
   token      uuid not null unique default gen_random_uuid(),
   created_at timestamptz not null default now()
 );
+
+-- 로그인 PIN (4자리, bcrypt 해시로만 저장)
+alter table participants add column if not exists pin_hash  text;
+alter table participants add column if not exists pin_fail  int not null default 0;
+alter table participants add column if not exists pin_lock  timestamptz;
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
 
 -- 3) 종목 -----------------------------------------------------------------
 create table if not exists sports (
@@ -157,20 +164,76 @@ revoke execute on function _pid(uuid), _admin(text) from public, anon, authentic
 
 -- 8) 공개 RPC ---------------------------------------------------------------
 
--- 참여 / 재로그인 (초대코드 + 이름). 같은 이름이면 기존 참가자로 로그인.
-create or replace function join_event(p_code text, p_name text) returns json
+-- 로그인 / 가입 (이름 + PIN 4자리). 초대코드는 처음 가입할 때만 필요.
+--  실패 시 예외 대신 {error} 를 돌려준다 (예외는 실패 횟수 기록까지 되돌리므로).
+drop function if exists join_event(text, text);
+create or replace function login(p_name text, p_pin text, p_code text default null) returns json
 language plpgsql security definer set search_path = public as $$
-declare v_name text := btrim(coalesce(p_name, '')); v_p participants;
+declare
+  v_name text := btrim(coalesce(p_name, ''));
+  v_pin  text := btrim(coalesce(p_pin, ''));
+  v_cfg  app_config;
+  v_p    participants;
+  v_new  boolean := false;
+  v_left int;
 begin
-  if not exists (select 1 from app_config where id = 1 and invite_code = btrim(coalesce(p_code, ''))) then
-    raise exception '초대코드가 올바르지 않아요';
-  end if;
+  select * into v_cfg from app_config where id = 1;
   if v_name = '' or char_length(v_name) > 20 then
-    raise exception '이름은 1~20자로 입력해 주세요';
+    return json_build_object('error', '이름은 1~20자로 입력해 주세요');
   end if;
-  insert into participants (name) values (v_name) on conflict (name) do nothing;
-  select * into v_p from participants where name = v_name;
-  return json_build_object('id', v_p.id, 'name', v_p.name, 'token', v_p.token);
+  if v_pin !~ '^[0-9]{4}$' then
+    return json_build_object('error', 'PIN은 숫자 4자리로 입력해 주세요');
+  end if;
+  select * into v_p from participants where name = v_name for update;
+
+  if v_p.id is not null and v_p.pin_hash is not null then
+    -- 기존 회원: PIN 확인
+    if v_p.pin_lock is not null and v_p.pin_lock > now() then
+      return json_build_object('error', format('PIN을 여러 번 틀려서 잠겼어요. %s분 뒤에 다시 시도해 주세요.',
+        greatest(1, ceil(extract(epoch from v_p.pin_lock - now()) / 60)::int)));
+    end if;
+    if extensions.crypt(v_pin, v_p.pin_hash) <> v_p.pin_hash then
+      update participants
+         set pin_fail = case when pin_fail + 1 >= 5 then 0 else pin_fail + 1 end,
+             pin_lock = case when pin_fail + 1 >= 5 then now() + interval '15 minutes' end
+       where id = v_p.id;
+      v_left := 4 - v_p.pin_fail;
+      if v_left <= 0 then
+        return json_build_object('error', 'PIN을 5번 틀려서 15분 동안 잠겼어요. 잊었다면 운영진에게 초기화를 부탁하세요.');
+      end if;
+      return json_build_object('error', format('이미 등록된 이름이에요. 본인이면 PIN을 다시 확인하고(남은 기회 %s번), 동명이인이면 ‘%sB’처럼 구분해 주세요.', v_left, v_name));
+    end if;
+    update participants set pin_fail = 0, pin_lock = null where id = v_p.id;
+  else
+    -- 처음 가입 (또는 단체 인증으로 이름만 먼저 등록된 사람의 첫 로그인)
+    if p_code is null or btrim(p_code) = '' then
+      return json_build_object('error', 'NEED_CODE');
+    end if;
+    if btrim(p_code) <> v_cfg.invite_code then
+      return json_build_object('error', '초대코드가 올바르지 않아요', 'need_code', true);
+    end if;
+    if v_p.id is null then
+      insert into participants (name, pin_hash) values (v_name, extensions.crypt(v_pin, extensions.gen_salt('bf')))
+      returning * into v_p;
+      v_new := true;
+    else
+      update participants set pin_hash = extensions.crypt(v_pin, extensions.gen_salt('bf')), pin_fail = 0, pin_lock = null
+       where id = v_p.id returning * into v_p;
+    end if;
+  end if;
+  return json_build_object('id', v_p.id, 'name', v_p.name, 'token', v_p.token,
+                           'code', v_cfg.invite_code, 'new', v_new);
+end $$;
+
+-- PIN 없이 가입했던 기존 참가자가 PIN을 정할 때 (한 번만)
+create or replace function set_pin(p_token uuid, p_pin text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_pid uuid := _pid(p_token);
+begin
+  if btrim(coalesce(p_pin, '')) !~ '^[0-9]{4}$' then raise exception 'PIN은 숫자 4자리로 입력해 주세요'; end if;
+  update participants set pin_hash = extensions.crypt(btrim(p_pin), extensions.gen_salt('bf'))
+   where id = v_pid and pin_hash is null;
+  if not found then raise exception '이미 PIN이 정해져 있어요'; end if;
 end $$;
 
 -- 앱 시작 시 필요한 정보 한 번에
@@ -179,7 +242,8 @@ language plpgsql stable security definer set search_path = public as $$
 declare v_pid uuid := _pid(p_token);
 begin
   return json_build_object(
-    'me',     (select json_build_object('id', p.id, 'name', p.name) from participants p where p.id = v_pid),
+    'me',     (select json_build_object('id', p.id, 'name', p.name, 'has_pin', p.pin_hash is not null) from participants p where p.id = v_pid),
+    'code',   (select invite_code from app_config where id = 1),
     'config', (select json_build_object('event_start', c.event_start, 'event_end', c.event_end,
                                         'group_min', c.group_min, 'group_points', c.group_points,
                                         'today', _today())
@@ -346,8 +410,29 @@ begin
   update records set status = p_status where id = p_id or group_id = p_id;
 end $$;
 
+-- 관리자: 참가자 목록 (PIN 초기화용)
+create or replace function admin_participants(p_admin text) returns json
+language plpgsql stable security definer set search_path = public as $$
+begin
+  perform _admin(p_admin);
+  return (select coalesce(json_agg(json_build_object(
+            'id', p.id, 'name', p.name, 'has_pin', p.pin_hash is not null,
+            'locked', p.pin_lock is not null and p.pin_lock > now(),
+            'records', (select count(*) from records r where r.participant_id = p.id)) order by p.name), '[]'::json)
+            from participants p);
+end $$;
+
+-- 관리자: PIN 초기화 (다음 로그인 때 새로 정함)
+create or replace function admin_reset_pin(p_admin text, p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin(p_admin);
+  update participants set pin_hash = null, pin_fail = 0, pin_lock = null where id = p_id;
+end $$;
+
 grant execute on function
-  join_event(text, text), get_bootstrap(uuid), list_participants(uuid), add_sport(uuid, text, text),
+  login(text, text, text), set_pin(uuid, text), admin_participants(text), admin_reset_pin(text, uuid),
+  get_bootstrap(uuid), list_participants(uuid), add_sport(uuid, text, text),
   add_record(uuid, bigint, date, text, text, text[]), delete_record(uuid, uuid), my_records(uuid),
   leaderboard(uuid, text), feed(uuid, int), admin_records(text, int), admin_set_status(text, uuid, text)
 to anon, authenticated;

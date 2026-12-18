@@ -435,3 +435,10 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 .hero-club { overflow: hidden; }
 .hero-club b, .hero-club span { overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 380px) { .hero-club span, .hero .dd-l { display: none; } .hero-hi { font-size: 20px; } .hero-stats > div { padding: 9px 10px; } }
+.pin-input { letter-spacing: .4em; font-weight: 750; }
+.pin-input::placeholder { letter-spacing: normal; font-weight: 500; }
+.admin-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.admin-tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.p-admin { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.p-admin > div { flex: 1; min-width: 0; }
+.p-admin small { display: block; color: var(--ink-3); font-size: 12px; }

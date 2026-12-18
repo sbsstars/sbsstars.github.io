@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=7';
+import { getApi, isDemo } from './api.js?v=8';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -329,10 +329,12 @@ function viewLogin() {
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
     </div>
     <form id="login-form" class="card stack" autocomplete="off">
-      <label class="field">초대코드<input name="code" required placeholder="공지된 코드를 입력하세요" value="${esc(S.code || '')}" autocapitalize="characters"></label>
-      <label class="field">이름<input name="name" required maxlength="20" placeholder="실명으로 입력해 주세요" value="${esc(localStorage.getItem('wc_name') || '')}"></label>
-      <button class="btn primary big" type="submit">참여하기</button>
-      <p class="hint">한 번 들어오면 이 기기에서는 로그인이 유지돼요.<br>같은 이름으로 다시 들어오면 기존 기록이 이어져요.<br>동명이인은 ‘홍길동(개발)’처럼 구분해 주세요.</p>
+      <label class="field">이름<input name="name" required maxlength="20" placeholder="실명 (동명이인은 홍길동B처럼)" value="${esc(localStorage.getItem('wc_name') || '')}" autocomplete="off"></label>
+      <label class="field">PIN 4자리<input name="pin" required type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="숫자 4자리" autocomplete="off" class="pin-input"></label>
+      ${S.askCode ? `<label class="field" id="code-field">초대코드<input name="code" placeholder="공지된 코드를 입력하세요" value="${esc(S.code || '')}" autocapitalize="characters" autocomplete="off"></label>` : ''}
+      <button class="btn primary big" type="submit">입장하기</button>
+      ${!S.askCode && !S.code ? '<button type="button" class="link" data-action="show-code">처음이신가요? 초대코드 입력 ›</button>' : ''}
+      <p class="hint">처음이면 지금 입력한 4자리가 내 PIN이 돼요.<br>한 번 들어오면 이 기기에서는 로그인이 유지돼요.</p>
       ${isDemo ? '<span class="demo-badge">데모 모드 · 초대코드 <b>DEMO</b></span>' : ''}
     </form>
   </div>`;
@@ -612,7 +614,8 @@ function viewInfo() {
     <ul class="rules">
       <li>사진에는 이름·종목·날짜가 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
       <li>단체 인증 사진에는 함께한 사람들이 나오게 찍어주세요. 단체 기록은 한 명만 올리면 돼요. (같은 운동을 여러 명이 중복으로 올리지 마세요)</li>
-      <li>함께한 사람 목록에 이름이 없으면 실명으로 새로 추가할 수 있어요. 그 사람이 나중에 같은 이름으로 들어오면 기록이 이어져요.</li>
+      <li>함께한 사람 목록에 이름이 없으면 실명으로 새로 추가할 수 있어요. 그 사람이 나중에 같은 이름으로 처음 들어오면 기록이 이어져요.</li>
+      <li>로그인은 <b>이름 + PIN 4자리</b>예요. 동명이인은 ‘홍길동B’처럼 구분해 주세요. PIN을 잊었다면 운영진에게 초기화를 부탁하세요.</li>
       <li>이벤트 기간(${dot(start)}~${dot(endIncl)}) 밖의 기록은 연습 기록으로만 남아요.</li>
       <li>인증이 부적절하거나 중복된 기록은 운영진이 무효 처리할 수 있어요.</li>
     </ul>
@@ -672,18 +675,18 @@ function refreshAll() {
 
 function applyBoot(b) {
   S.me = b.me; S.config = b.config; S.sports = b.sports;
+  if (b.code) { S.code = b.code; localStorage.setItem('wc_code', b.code); }
   if (!S.sports.some((s) => s.id === S.selSport)) S.selSport = S.sports[0]?.id ?? null;
 }
 
+// 공지 링크(?c=초대코드) — 처음 가입할 때 초대코드를 대신 넣어준다
 // 로그인 링크(?k=토큰&c=초대코드) — iOS 홈 화면 앱은 Safari와 저장소가 달라서 이 링크로 로그인을 넘겨준다
 function takeLoginLink() {
   const q = new URLSearchParams(location.search);
-  const k = q.get('k');
-  if (!k) return;
-  if (/^[0-9a-f-]{36}$/i.test(k)) {
-    S.token = k; localStorage.setItem('wc_token', k);
-    if (q.get('c')) { S.code = q.get('c'); localStorage.setItem('wc_code', S.code); }
-  }
+  const k = q.get('k'), c = q.get('c');
+  if (!k && !c) return;
+  if (c) { S.code = c.trim(); localStorage.setItem('wc_code', S.code); }
+  if (k && /^[0-9a-f-]{36}$/i.test(k)) { S.token = k; localStorage.setItem('wc_token', k); }
   history.replaceState(null, '', location.pathname);
 }
 
@@ -706,6 +709,22 @@ async function boot() {
   render();
   refreshAll();
   navigator.storage?.persist?.().catch(() => {});
+  if (S.me && !S.me.has_pin) setTimeout(pinSheet, 600);
+}
+
+// PIN 없이 가입했던 참가자에게 PIN 정하기
+function pinSheet() {
+  const sh = openSheet(`<h3>🔒 PIN 4자리를 정해 주세요</h3>
+    <p class="muted">다른 기기에서 다시 들어올 때 <b>이름 + PIN</b>으로 로그인해요. 다른 사람이 내 이름으로 들어오는 것도 막아줘요.</p>
+    <input class="input pin-input" id="pin-new" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="숫자 4자리" autocomplete="off">
+    <button class="btn primary big" data-save>PIN 저장</button>`);
+  sh.querySelector('[data-save]').onclick = async (e) => {
+    const pin = sh.querySelector('#pin-new').value.trim();
+    if (!/^\d{4}$/.test(pin)) return toast('숫자 4자리로 입력해 주세요');
+    const btn = e.currentTarget; busy(btn, true);
+    try { await api.setPin(S.token, pin); S.me.has_pin = true; closeSheet(); toast('PIN을 저장했어요. 꼭 기억해 두세요!'); }
+    catch (err) { handleErr(err); busy(btn, false); }
+  };
 }
 
 function logout() {
@@ -719,6 +738,13 @@ function logout() {
 /*  액션                                                               */
 /* ================================================================== */
 const actions = {
+  'show-code'() {
+    S.askCode = true;
+    const f = $('#login-form'), name = f.name.value;
+    render();
+    $('#login-form').name.value = name;
+    $('#login-form').code?.focus();
+  },
   tab(el) {
     S.tab = el.dataset.tab;
     window.scrollTo({ top: 0 });
@@ -740,7 +766,7 @@ const actions = {
   scope(el) { S.scope = el.dataset.scope; render(); loadBoard(S.scope); },
   'refresh-rank'() { loadBoard(S.scope); toast('랭킹을 새로고침했어요'); },
   'refresh-feed'() { loadFeed(); },
-  logout() { confirmSheet('로그아웃할까요?', '같은 초대코드와 이름으로 언제든 다시 들어올 수 있어요.', '로그아웃', true).then((ok) => ok && logout()); },
+  logout() { confirmSheet('로그아웃할까요?', '이름과 PIN으로 언제든 다시 들어올 수 있어요.', '로그아웃', true).then((ok) => ok && logout()); },
   'reset-demo'() {
     confirmSheet('데모 데이터를 초기화할까요?', '이 브라우저에 저장된 데모 기록이 모두 지워져요.', '초기화', true).then((ok) => {
       if (!ok) return;
@@ -913,13 +939,22 @@ function showDone(r, members) {
 function adminSheet() {
   let code = '';
   let rows = [];
+  let mode = 'records', people = [];
   const sh = openSheet(`<h3>운영진 메뉴</h3>
-    <p class="muted">부적절하거나 중복된 인증을 무효 처리하고, 최종 순위를 내려받을 수 있어요. 단체 기록은 전원이 함께 처리돼요.</p>
+    <p class="muted">부적절하거나 중복된 인증을 무효 처리하고, 최종 순위를 내려받고, PIN을 잊은 참가자의 PIN을 초기화할 수 있어요.</p>
     <div class="row"><input class="input" id="a-code" type="password" placeholder="관리자 코드" style="flex:2"><button class="btn dark" data-go>확인</button></div>
     <div id="a-body"></div>`);
   const body = sh.querySelector('#a-body');
   const draw = () => {
-    body.innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
+    const tabs = `<div class="admin-tabs"><button class="btn ghost small ${mode === 'records' ? 'on' : ''}" data-mode="records">기록</button><button class="btn ghost small ${mode === 'people' ? 'on' : ''}" data-mode="people">참가자 · PIN</button></div>`;
+    if (mode === 'people') {
+      body.innerHTML = `${tabs}<p class="hint">참가자 ${people.length}명 · PIN을 초기화하면 다음 로그인 때 초대코드와 새 PIN으로 들어와요.</p>
+        ${people.map((p) => `<div class="p-admin">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
+          <small>기록 ${p.records}건 · ${p.locked ? '🔒 잠김' : p.has_pin ? 'PIN 설정됨' : 'PIN 없음'}</small></div>
+          ${p.has_pin || p.locked ? `<button class="btn small ghost" data-reset="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}</div>`).join('')}`;
+      return;
+    }
+    body.innerHTML = `${tabs}<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
       <p class="hint">최근 기록 ${rows.length}건</p>
       ${rows.map((s) => `<div class="admin-row ${s.status === 'void' ? 'void' : ''}">
         <div class="s-body"><div class="s-title"><b>${esc(s.creator_name)}</b> <span>${esc(s.sport_emoji)} ${esc(s.sport_name)}</span>
@@ -930,13 +965,27 @@ function adminSheet() {
         <button class="btn small ${s.status === 'void' ? 'ghost' : 'danger'}" data-toggle="${esc(s.item_id)}" data-status="${s.status === 'void' ? 'ok' : 'void'}">${s.status === 'void' ? '복구' : '무효'}</button>
       </div>`).join('')}`;
   };
-  const load = async () => { rows = await api.adminRecords(code); draw(); };
+  const load = async () => {
+    if (mode === 'people') people = await api.adminParticipants(code);
+    else rows = await api.adminRecords(code);
+    draw();
+  };
   sh.querySelector('[data-go]').onclick = async (e) => {
     code = sh.querySelector('#a-code').value.trim();
     const btn = e.currentTarget; busy(btn, true);
     try { await load(); } catch (err) { handleErr(err); } finally { busy(btn, false); }
   };
   body.onclick = async (e) => {
+    const m = e.target.closest('[data-mode]');
+    if (m) { mode = m.dataset.mode; try { await load(); } catch (err) { handleErr(err); } return; }
+    const rs = e.target.closest('[data-reset]');
+    if (rs) {
+      if (!confirm(`${rs.dataset.name}님의 PIN을 초기화할까요?`)) return;
+      busy(rs, true);
+      try { await api.adminResetPin(code, rs.dataset.reset); await load(); toast('PIN을 초기화했어요'); }
+      catch (err) { handleErr(err); busy(rs, false); }
+      return;
+    }
     const t = e.target.closest('[data-toggle]');
     if (t) {
       busy(t, true);
@@ -975,21 +1024,35 @@ document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'login-form') return;
   e.preventDefault();
   const f = new FormData(e.target);
-  const code = String(f.get('code')).trim(), name = String(f.get('name')).trim();
+  const name = String(f.get('name') || '').trim(), pin = String(f.get('pin') || '').trim();
+  const typed = String(f.get('code') || '').trim();
+  const code = typed || S.code || '';
+  if (!/^\d{4}$/.test(pin)) return toast('PIN은 숫자 4자리로 입력해 주세요');
   const btn = e.target.querySelector('button[type=submit]');
   busy(btn, true);
   try {
-    const r = await api.join(code, name);
-    S.token = r.token; S.code = code;
+    const r = await api.login(name, pin, code);
+    S.token = r.token; S.code = r.code || code; S.askCode = false;
     localStorage.setItem('wc_token', r.token);
-    localStorage.setItem('wc_code', code);
+    localStorage.setItem('wc_code', S.code);
     localStorage.setItem('wc_name', r.name);
     navigator.storage?.persist?.().catch(() => {});
     applyBoot(await api.bootstrap(S.token));
     S.tab = 'home';
     render(); refreshAll();
-    toast(`환영해요, ${r.name}님! 🏀`);
-  } catch (err) { handleErr(err); busy(btn, false); }
+    toast(r.new ? `환영해요, ${r.name}님! PIN 4자리를 꼭 기억해 두세요 🔒` : `환영해요, ${r.name}님! 🏀`);
+  } catch (err) {
+    if (err.needCode) {
+      S.askCode = true;
+      render();
+      const form = $('#login-form');
+      form.name.value = name; form.pin.value = pin;
+      form.code?.focus();
+      toast(err.message);
+      return;
+    }
+    handleErr(err); busy(btn, false);
+  }
 });
 
 // 운동 기록하기 입력값

@@ -13,6 +13,14 @@ function authError() {
   return e;
 }
 
+/** login 응답의 {error} 를 예외로 바꾼다 (NEED_CODE = 처음 가입이라 초대코드 필요) */
+function loginResult(r) {
+  if (!r?.error) return r;
+  const e = new Error(r.error === 'NEED_CODE' ? '처음 오셨네요! 공지된 초대코드를 입력해 주세요.' : r.error);
+  e.needCode = r.error === 'NEED_CODE' || !!r.need_code;
+  throw e;
+}
+
 function toError(e) {
   if (e?.code === '28000' || e?.message === 'AUTH') return authError();
   if (e?.code === '23505') return new Error('이미 같은 항목이 있어요.');
@@ -35,7 +43,10 @@ async function supabaseApi() {
     return data;
   };
   return {
-    join: (code, name) => rpc('join_event', { p_code: code, p_name: name }),
+    login: async (name, pin, code) => loginResult(await rpc('login', { p_name: name, p_pin: pin, p_code: code || null })),
+    setPin: (t, pin) => rpc('set_pin', { p_token: t, p_pin: pin }),
+    adminParticipants: (code) => rpc('admin_participants', { p_admin: code }),
+    adminResetPin: (code, id) => rpc('admin_reset_pin', { p_admin: code, p_id: id }),
     bootstrap: (t) => rpc('get_bootstrap', { p_token: t }),
     people: (t) => rpc('list_participants', { p_token: t }),
     addSport: (t, name, emoji) => rpc('add_sport', { p_token: t, p_name: name, p_emoji: emoji }),
@@ -171,21 +182,46 @@ function demoApi() {
   }
 
   return {
-    async join(code, name) {
+    async login(name, pin, code) {
       await wait();
-      if (String(code).trim().toUpperCase() !== db.config.invite_code) throw new Error('초대코드가 올바르지 않아요 (데모: DEMO)');
-      name = String(name).trim();
-      if (!name || name.length > 20) throw new Error('이름은 1~20자로 입력해 주세요');
-      let p = db.participants.find((p) => p.name === name);
-      if (!p) { p = { id: uid(), name, token: uid() }; db.participants.push(p); save(); }
-      return { id: p.id, name: p.name, token: p.token };
+      name = String(name).trim(); pin = String(pin).trim();
+      if (!name || name.length > 20) return loginResult({ error: '이름은 1~20자로 입력해 주세요' });
+      if (!/^\d{4}$/.test(pin)) return loginResult({ error: 'PIN은 숫자 4자리로 입력해 주세요' });
+      let p = db.participants.find((x) => x.name === name);
+      let isNew = false;
+      if (p?.pin) {
+        if (p.pin !== pin) return loginResult({ error: `이미 등록된 이름이에요. 본인이면 PIN을 다시 확인하고, 동명이인이면 ‘${name}B’처럼 구분해 주세요.` });
+      } else {
+        if (!code) return loginResult({ error: 'NEED_CODE' });
+        if (String(code).trim().toUpperCase() !== db.config.invite_code) return loginResult({ error: '초대코드가 올바르지 않아요 (데모: DEMO)', need_code: true });
+        if (!p) { p = { id: uid(), name, token: uid() }; db.participants.push(p); isNew = true; }
+        p.pin = pin; save();
+      }
+      return { id: p.id, name: p.name, token: p.token, code: db.config.invite_code, new: isNew };
+    },
+    async setPin(t, pin) {
+      await wait();
+      const p = me(t);
+      if (!/^\d{4}$/.test(String(pin))) throw new Error('PIN은 숫자 4자리로 입력해 주세요');
+      if (p.pin) throw new Error('이미 PIN이 정해져 있어요');
+      p.pin = String(pin); save();
+    },
+    async adminParticipants(code) {
+      await wait(); admin(code);
+      return db.participants.map((p) => ({ id: p.id, name: p.name, has_pin: !!p.pin, locked: false,
+        records: db.records.filter((r) => r.participant_id === p.id).length })).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async adminResetPin(code, id) {
+      await wait(); admin(code);
+      const p = db.participants.find((x) => x.id === id);
+      if (p) { delete p.pin; save(); }
     },
     async bootstrap(t) {
       await wait();
       const p = me(t);
       const { invite_code, admin_code, ...config } = db.config;
       return {
-        me: { id: p.id, name: p.name }, config: { ...config, today: today() },
+        me: { id: p.id, name: p.name, has_pin: !!p.pin }, code: invite_code, config: { ...config, today: today() },
         sports: db.sports.filter((s) => s.active).map(({ id, name, emoji }) => ({ id, name, emoji })),
       };
     },
