@@ -45,7 +45,12 @@ async function supabaseApi() {
   return {
     login: async (name, pin, code) => loginResult(await rpc('login', { p_name: name, p_pin: pin, p_code: code || null })),
     setPin: (t, pin) => rpc('set_pin', { p_token: t, p_pin: pin }),
+    adminCheck: (code) => rpc('admin_check', { p_admin: code }),
     adminParticipants: (code) => rpc('admin_participants', { p_admin: code }),
+    adminAddParticipants: (code, names) => rpc('admin_add_participants', { p_admin: code, p_names: names }),
+    adminRename: (code, id, name) => rpc('admin_rename_participant', { p_admin: code, p_id: id, p_name: name }),
+    adminDelete: (code, id) => rpc('admin_delete_participant', { p_admin: code, p_id: id }),
+    adminSetNotice: (code, text) => rpc('admin_set_notice', { p_admin: code, p_text: text }),
     adminResetPin: (code, id) => rpc('admin_reset_pin', { p_admin: code, p_id: id }),
     bootstrap: (t) => rpc('get_bootstrap', { p_token: t }),
     people: (t) => rpc('list_participants', { p_token: t }),
@@ -182,21 +187,17 @@ function demoApi() {
   }
 
   return {
-    async login(name, pin, code) {
+    async login(name, pin) {
       await wait();
       name = String(name).trim(); pin = String(pin).trim();
       if (!name || name.length > 20) return loginResult({ error: '이름은 1~20자로 입력해 주세요' });
       if (!/^\d{4}$/.test(pin)) return loginResult({ error: 'PIN은 숫자 4자리로 입력해 주세요' });
-      let p = db.participants.find((x) => x.name === name);
+      const p = db.participants.find((x) => x.name === name);
+      if (!p) return loginResult({ error: '등록되지 않은 이름이에요. 운영진에게 회원 등록을 요청해 주세요. (데모: 김도윤·이서연 등)' });
       let isNew = false;
-      if (p?.pin) {
-        if (p.pin !== pin) return loginResult({ error: `이미 등록된 이름이에요. 본인이면 PIN을 다시 확인하고, 동명이인이면 ‘${name}B’처럼 구분해 주세요.` });
-      } else {
-        if (!code) return loginResult({ error: 'NEED_CODE' });
-        if (String(code).trim().toUpperCase() !== db.config.invite_code) return loginResult({ error: '초대코드가 올바르지 않아요 (데모: DEMO)', need_code: true });
-        if (!p) { p = { id: uid(), name, token: uid() }; db.participants.push(p); isNew = true; }
-        p.pin = pin; save();
-      }
+      if (p.pin) {
+        if (p.pin !== pin) return loginResult({ error: `이미 등록된 이름이에요. 본인이면 PIN을 다시 확인하고, 동명이인이면 운영진에게 알려주세요.` });
+      } else { p.pin = pin; isNew = true; save(); }
       return { id: p.id, name: p.name, token: p.token, code: db.config.invite_code, new: isNew };
     },
     async setPin(t, pin) {
@@ -206,10 +207,43 @@ function demoApi() {
       if (p.pin) throw new Error('이미 PIN이 정해져 있어요');
       p.pin = String(pin); save();
     },
+    async adminCheck(code) { await wait(); admin(code); return true; },
     async adminParticipants(code) {
       await wait(); admin(code);
-      return db.participants.map((p) => ({ id: p.id, name: p.name, has_pin: !!p.pin, locked: false,
-        records: db.records.filter((r) => r.participant_id === p.id).length })).sort((a, b) => a.name.localeCompare(b.name));
+      return db.participants.map((p) => {
+        const mine = db.records.filter((r) => r.participant_id === p.id).map(decorate);
+        const ok = mine.filter((r) => r.status === 'ok');
+        return { id: p.id, name: p.name, has_pin: !!p.pin, locked: false, records: mine.length,
+          total: mine.reduce((a, r) => a + r.credited, 0), last_day: ok.map((r) => r.day).sort().pop() || null };
+      }).sort((a, b) => a.name.localeCompare(b.name));
+    },
+    async adminAddParticipants(code, names) {
+      await wait(); admin(code);
+      const added = [], skipped = [];
+      [...new Set(names.map((n) => String(n).trim()).filter(Boolean))].forEach((n) => {
+        if (n.length > 20) throw new Error(`이름은 20자 이하로 입력해 주세요: ${n}`);
+        if (db.participants.some((x) => x.name === n)) skipped.push(n);
+        else { db.participants.push({ id: uid(), name: n, token: uid() }); added.push(n); }
+      });
+      save(); return { added, skipped };
+    },
+    async adminRename(code, id, name) {
+      await wait(); admin(code);
+      name = String(name).trim();
+      if (!name || name.length > 20) throw new Error('이름은 1~20자로 입력해 주세요');
+      if (db.participants.some((x) => x.name === name && x.id !== id)) throw new Error(`이미 있는 이름이에요: ${name}`);
+      const p = db.participants.find((x) => x.id === id); if (p) { p.name = name; save(); }
+    },
+    async adminDelete(code, id) {
+      await wait(); admin(code);
+      db.participants = db.participants.filter((x) => x.id !== id);
+      db.records = db.records.filter((r) => r.participant_id !== id);
+      save();
+    },
+    async adminSetNotice(code, text) {
+      await wait(); admin(code);
+      if (String(text || '').length > 300) throw new Error('공지는 300자까지 쓸 수 있어요');
+      db.config.notice = String(text || '').trim() || null; save();
     },
     async adminResetPin(code, id) {
       await wait(); admin(code);
@@ -219,9 +253,9 @@ function demoApi() {
     async bootstrap(t) {
       await wait();
       const p = me(t);
-      const { invite_code, admin_code, ...config } = db.config;
+      const { invite_code, admin_code, notice, ...config } = db.config;
       return {
-        me: { id: p.id, name: p.name, has_pin: !!p.pin }, code: invite_code, config: { ...config, today: today() },
+        me: { id: p.id, name: p.name, has_pin: !!p.pin }, code: invite_code, notice: notice || null, config: { ...config, today: today() },
         sports: db.sports.filter((s) => s.active).map(({ id, name, emoji }) => ({ id, name, emoji })),
       };
     },
@@ -250,7 +284,8 @@ function demoApi() {
       if (r.day > today()) throw new Error('아직 오지 않은 날은 기록할 수 없어요');
       if (!r.photo) throw new Error('인증 사진이 필요해요');
       const names = [...new Set((r.members || []).map((n) => String(n).trim()).filter((n) => n && n !== p.name))];
-      if (names.some((n) => n.length > 20)) throw new Error('이름은 20자 이하로 입력해 주세요');
+      const unknown = names.filter((n) => !db.participants.some((x) => x.name === n));
+      if (unknown.length) throw new Error(`등록되지 않은 회원이에요: ${unknown.join(', ')} (운영진에게 등록을 요청해 주세요)`);
       const size = names.length + 1;
       if (size > 1 && size < c.group_min) throw new Error(`단체 인증은 나 포함 ${c.group_min}명 이상부터예요`);
       const gid = size > 1 ? uid() : null, pts = size > 1 ? c.group_points : 1;
@@ -260,8 +295,7 @@ function demoApi() {
       const mine = mk(p.id);
       db.records.push(mine);
       names.forEach((n) => {
-        let m = db.participants.find((x) => x.name === n);
-        if (!m) { m = { id: uid(), name: n, token: uid() }; db.participants.push(m); }
+        const m = db.participants.find((x) => x.name === n);
         db.records.push(mk(m.id));
       });
       save();

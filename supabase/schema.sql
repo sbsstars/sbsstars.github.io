@@ -1,5 +1,5 @@
 -- =====================================================================
---  겨울 운동 챌린지 — Supabase 스키마 (v3: 횟수 기준 + PIN 로그인)
+--  겨울 운동 챌린지 — Supabase 스키마 (v4: 횟수 기준 + 운영진 등록 회원 + PIN 로그인)
 --  Supabase 대시보드 > SQL Editor 에 이 파일 전체를 붙여넣고 Run.
 --  (여러 번 실행해도 안전하도록 작성됨. 초대코드·관리자 코드·참가자는 유지됨)
 --
@@ -35,6 +35,7 @@ alter table app_config drop column if exists max_session_minutes;
 alter table app_config drop column if exists min_session_minutes;
 alter table app_config add column if not exists group_min    int not null default 4;  -- 단체 인정 최소 인원
 alter table app_config add column if not exists group_points int not null default 3;  -- 단체 인증 시 1인당 인정 횟수
+alter table app_config add column if not exists notice text;                           -- 홈 상단 공지 (운영진 메뉴에서 작성)
 insert into app_config (id, invite_code, admin_code)
 values (1, 'WINTER2027', 'change-me-admin')
 on conflict (id) do nothing;
@@ -164,7 +165,8 @@ revoke execute on function _pid(uuid), _admin(text) from public, anon, authentic
 
 -- 8) 공개 RPC ---------------------------------------------------------------
 
--- 로그인 / 가입 (이름 + PIN 4자리). 초대코드는 처음 가입할 때만 필요.
+-- 로그인 (이름 + PIN 4자리). 운영진이 등록한 회원만 들어올 수 있고, 첫 로그인 때 PIN을 정한다.
+--  p_code 는 예전 앱 호환용으로만 남겨둠 (사용 안 함).
 --  실패 시 예외 대신 {error} 를 돌려준다 (예외는 실패 횟수 기록까지 되돌리므로).
 drop function if exists join_event(text, text);
 create or replace function login(p_name text, p_pin text, p_code text default null) returns json
@@ -204,22 +206,13 @@ begin
       return json_build_object('error', format('이미 등록된 이름이에요. 본인이면 PIN을 다시 확인하고(남은 기회 %s번), 동명이인이면 ‘%sB’처럼 구분해 주세요.', v_left, v_name));
     end if;
     update participants set pin_fail = 0, pin_lock = null where id = v_p.id;
+  elsif v_p.id is null then
+    return json_build_object('error', '등록되지 않은 이름이에요. 운영진에게 회원 등록을 요청해 주세요.');
   else
-    -- 처음 가입 (또는 단체 인증으로 이름만 먼저 등록된 사람의 첫 로그인)
-    if p_code is null or btrim(p_code) = '' then
-      return json_build_object('error', 'NEED_CODE');
-    end if;
-    if btrim(p_code) <> v_cfg.invite_code then
-      return json_build_object('error', '초대코드가 올바르지 않아요', 'need_code', true);
-    end if;
-    if v_p.id is null then
-      insert into participants (name, pin_hash) values (v_name, extensions.crypt(v_pin, extensions.gen_salt('bf')))
-      returning * into v_p;
-      v_new := true;
-    else
-      update participants set pin_hash = extensions.crypt(v_pin, extensions.gen_salt('bf')), pin_fail = 0, pin_lock = null
-       where id = v_p.id returning * into v_p;
-    end if;
+    -- 운영진이 등록한 회원의 첫 로그인: 지금 입력한 번호가 PIN이 된다
+    update participants set pin_hash = extensions.crypt(v_pin, extensions.gen_salt('bf')), pin_fail = 0, pin_lock = null
+     where id = v_p.id returning * into v_p;
+    v_new := true;
   end if;
   return json_build_object('id', v_p.id, 'name', v_p.name, 'token', v_p.token,
                            'code', v_cfg.invite_code, 'new', v_new);
@@ -244,6 +237,7 @@ begin
   return json_build_object(
     'me',     (select json_build_object('id', p.id, 'name', p.name, 'has_pin', p.pin_hash is not null) from participants p where p.id = v_pid),
     'code',   (select invite_code from app_config where id = 1),
+    'notice', (select nullif(btrim(notice), '') from app_config where id = 1),
     'config', (select json_build_object('event_start', c.event_start, 'event_end', c.event_end,
                                         'group_min', c.group_min, 'group_points', c.group_points,
                                         'today', _today())
@@ -305,8 +299,10 @@ begin
   select coalesce(array_agg(distinct x), '{}') into v_names
     from (select btrim(u) as x from unnest(coalesce(p_members, '{}')) u) t
    where x <> '' and x <> (select name from participants where id = v_pid);
-  if exists (select 1 from unnest(v_names) x where char_length(x) > 20) then
-    raise exception '이름은 20자 이하로 입력해 주세요';
+  select string_agg(x, ', ') into n from unnest(v_names) x
+   where not exists (select 1 from participants p where p.name = x);
+  if n is not null then
+    raise exception '등록되지 않은 회원이에요: % (운영진에게 등록을 요청해 주세요)', n;
   end if;
   v_size := cardinality(v_names) + 1;
   if v_size > 1 and v_size < c.group_min then
@@ -322,7 +318,6 @@ begin
   returning id into v_my;
 
   foreach n in array v_names loop
-    insert into participants (name) values (n) on conflict (name) do nothing;
     select id into v_mid from participants where name = n;
     insert into records (participant_id, sport_id, day, photo, memo, group_id, group_size, points, created_by)
     values (v_mid, p_sport_id, p_day, p_photo, nullif(btrim(coalesce(p_memo, '')), ''), v_gid, v_size, v_pts, v_pid);
@@ -410,7 +405,12 @@ begin
   update records set status = p_status where id = p_id or group_id = p_id;
 end $$;
 
--- 관리자: 참가자 목록 (PIN 초기화용)
+-- 관리자: 코드 확인
+create or replace function admin_check(p_admin text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin perform _admin(p_admin); return true; end $$;
+
+-- 관리자: 회원 목록
 create or replace function admin_participants(p_admin text) returns json
 language plpgsql stable security definer set search_path = public as $$
 begin
@@ -418,8 +418,45 @@ begin
   return (select coalesce(json_agg(json_build_object(
             'id', p.id, 'name', p.name, 'has_pin', p.pin_hash is not null,
             'locked', p.pin_lock is not null and p.pin_lock > now(),
-            'records', (select count(*) from records r where r.participant_id = p.id)) order by p.name), '[]'::json)
+            'records', (select count(*) from records r where r.participant_id = p.id),
+            'total', (select coalesce(sum(v.credited), 0) from v_records v where v.participant_id = p.id),
+            'last_day', (select max(r.day) from records r where r.participant_id = p.id and r.status = 'ok'))
+            order by p.name), '[]'::json)
             from participants p);
+end $$;
+
+-- 관리자: 회원 등록 (여러 명 한 번에)
+drop function if exists admin_add_participants(text, text[]);
+create or replace function admin_add_participants(p_admin text, p_names text[]) returns json
+language plpgsql security definer set search_path = public as $$
+declare v_added text[] := '{}'; v_skip text[] := '{}'; n text;
+begin
+  perform _admin(p_admin);
+  for n in select distinct btrim(u) from unnest(coalesce(p_names, '{}')) u where btrim(u) <> '' loop
+    if char_length(n) > 20 then raise exception '이름은 20자 이하로 입력해 주세요: %', n; end if;
+    if exists (select 1 from participants where name = n) then v_skip := v_skip || n;
+    else insert into participants (name) values (n); v_added := v_added || n; end if;
+  end loop;
+  return json_build_object('added', v_added, 'skipped', v_skip);
+end $$;
+
+-- 관리자: 이름 변경 (기록은 그대로 따라감)
+create or replace function admin_rename_participant(p_admin text, p_id uuid, p_name text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v text := btrim(coalesce(p_name, ''));
+begin
+  perform _admin(p_admin);
+  if v = '' or char_length(v) > 20 then raise exception '이름은 1~20자로 입력해 주세요'; end if;
+  if exists (select 1 from participants where name = v and id <> p_id) then raise exception '이미 있는 이름이에요: %', v; end if;
+  update participants set name = v where id = p_id;
+end $$;
+
+-- 관리자: 회원 삭제 (그 회원의 기록도 함께 삭제)
+create or replace function admin_delete_participant(p_admin text, p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin(p_admin);
+  delete from participants where id = p_id;
 end $$;
 
 -- 관리자: PIN 초기화 (다음 로그인 때 새로 정함)
@@ -430,8 +467,19 @@ begin
   update participants set pin_hash = null, pin_fail = 0, pin_lock = null where id = p_id;
 end $$;
 
+-- 관리자: 홈 공지 (빈 문자열이면 공지 내림)
+create or replace function admin_set_notice(p_admin text, p_text text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform _admin(p_admin);
+  if char_length(coalesce(p_text, '')) > 300 then raise exception '공지는 300자까지 쓸 수 있어요'; end if;
+  update app_config set notice = nullif(btrim(coalesce(p_text, '')), '') where id = 1;
+end $$;
+
 grant execute on function
-  login(text, text, text), set_pin(uuid, text), admin_participants(text), admin_reset_pin(text, uuid),
+  login(text, text, text), set_pin(uuid, text), admin_check(text), admin_participants(text), admin_reset_pin(text, uuid),
+  admin_add_participants(text, text[]), admin_rename_participant(text, uuid, text), admin_delete_participant(text, uuid),
+  admin_set_notice(text, text),
   get_bootstrap(uuid), list_participants(uuid), add_sport(uuid, text, text),
   add_record(uuid, bigint, date, text, text, text[]), delete_record(uuid, uuid), my_records(uuid),
   leaderboard(uuid, text), feed(uuid, int), admin_records(text, int), admin_set_status(text, uuid, text)

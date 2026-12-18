@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=8';
+import { getApi, isDemo } from './api.js?v=9';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -323,19 +323,17 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.webp" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
     </div>
     <form id="login-form" class="card stack" autocomplete="off">
-      <label class="field">이름<input name="name" required maxlength="20" placeholder="실명 (동명이인은 홍길동B처럼)" value="${esc(localStorage.getItem('wc_name') || '')}" autocomplete="off"></label>
+      <label class="field">이름<input name="name" required maxlength="20" placeholder="등록된 이름 (실명)" value="${esc(localStorage.getItem('wc_name') || '')}" autocomplete="off"></label>
       <label class="field">PIN 4자리<input name="pin" required type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="숫자 4자리" autocomplete="off" class="pin-input"></label>
-      ${S.askCode ? `<label class="field" id="code-field">초대코드<input name="code" placeholder="공지된 코드를 입력하세요" value="${esc(S.code || '')}" autocapitalize="characters" autocomplete="off"></label>` : ''}
       <button class="btn primary big" type="submit">입장하기</button>
-      ${!S.askCode && !S.code ? '<button type="button" class="link" data-action="show-code">처음이신가요? 초대코드 입력 ›</button>' : ''}
-      <p class="hint">처음이면 지금 입력한 4자리가 내 PIN이 돼요.<br>한 번 들어오면 이 기기에서는 로그인이 유지돼요.</p>
-      ${isDemo ? '<span class="demo-badge">데모 모드 · 초대코드 <b>DEMO</b></span>' : ''}
+      <p class="hint">운영진이 등록한 STARS 회원만 들어올 수 있어요.<br>처음이면 지금 입력한 4자리가 내 PIN이 돼요.<br>한 번 들어오면 이 기기에서는 로그인이 유지돼요.</p>
+      ${isDemo ? '<span class="demo-badge">데모 모드 · <b>김도윤</b>·<b>이서연</b> 등 + 아무 PIN</span>' : ''}
     </form>
   </div>`;
 }
@@ -357,7 +355,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="icons/emblem.svg" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
@@ -369,6 +367,7 @@ function viewHome() {
       <div data-action="tab" data-tab="rank"><small>내 순위 ›</small><b>${st.rank && st.total ? `${st.rank.rank}<i>위</i>` : '–'}</b>${st.participants ? `<em>/ ${st.participants}명</em>` : ''}</div>
     </div>
   </header>
+  ${S.notice ? `<div class="notice-card"><b>📢 공지</b><p>${esc(S.notice)}</p></div>` : ''}
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요. 다른 참가자는 가짜 데이터예요.</div>' : ''}
 
   ${logCard()}
@@ -573,7 +572,7 @@ function viewInfo() {
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
   <section class="poster">
-    <img class="badge" src="img/stars-badge.webp" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -614,8 +613,8 @@ function viewInfo() {
     <ul class="rules">
       <li>사진에는 이름·종목·날짜가 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
       <li>단체 인증 사진에는 함께한 사람들이 나오게 찍어주세요. 단체 기록은 한 명만 올리면 돼요. (같은 운동을 여러 명이 중복으로 올리지 마세요)</li>
-      <li>함께한 사람 목록에 이름이 없으면 실명으로 새로 추가할 수 있어요. 그 사람이 나중에 같은 이름으로 처음 들어오면 기록이 이어져요.</li>
-      <li>로그인은 <b>이름 + PIN 4자리</b>예요. 동명이인은 ‘홍길동B’처럼 구분해 주세요. PIN을 잊었다면 운영진에게 초기화를 부탁하세요.</li>
+      <li>참여는 운영진이 등록한 STARS 회원만 할 수 있어요. 함께한 사람 목록에 이름이 없으면 운영진에게 등록을 요청하세요.</li>
+      <li>로그인은 이름 + PIN 4자리예요. 처음 들어올 때 입력한 번호가 내 PIN이 돼요. PIN을 잊었다면 운영진에게 초기화를 부탁하세요.</li>
       <li>이벤트 기간(${dot(start)}~${dot(endIncl)}) 밖의 기록은 연습 기록으로만 남아요.</li>
       <li>인증이 부적절하거나 중복된 기록은 운영진이 무효 처리할 수 있어요.</li>
     </ul>
@@ -676,6 +675,7 @@ function refreshAll() {
 function applyBoot(b) {
   S.me = b.me; S.config = b.config; S.sports = b.sports;
   if (b.code) { S.code = b.code; localStorage.setItem('wc_code', b.code); }
+  S.notice = b.notice || null;
   if (!S.sports.some((s) => s.id === S.selSport)) S.selSport = S.sports[0]?.id ?? null;
 }
 
@@ -738,13 +738,7 @@ function logout() {
 /*  액션                                                               */
 /* ================================================================== */
 const actions = {
-  'show-code'() {
-    S.askCode = true;
-    const f = $('#login-form'), name = f.name.value;
-    render();
-    $('#login-form').name.value = name;
-    $('#login-form').code?.focus();
-  },
+
   tab(el) {
     S.tab = el.dataset.tab;
     window.scrollTo({ top: 0 });
@@ -881,7 +875,7 @@ async function peopleSheet() {
   const sel = new Set(f.members);
   const apply = () => { f.members = [...sel]; render(); };
   const sh = openSheet(`<h3>함께한 사람</h3>
-    <div class="p-search"><input class="input" id="p-q" type="search" name="wc-member-search" placeholder="🔍 검색하거나 새로 입력"
+    <div class="p-search"><input class="input" id="p-q" type="search" name="wc-member-search" placeholder="🔍 이름 검색"
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <p class="hint">같이 운동한 STARS 회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증!</p></div>
     <div id="p-list" class="p-list"><div class="skeleton" style="height:120px"></div></div>
@@ -891,17 +885,15 @@ async function peopleSheet() {
     const term = q.value.trim();
     const all = [...new Set([...(S.people || []).map((p) => p.name), ...sel])].sort((a, b) => a.localeCompare(b));
     const shown = term ? all.filter((n) => n.includes(term)) : all;
-    const exact = all.includes(term) || term === S.me.name;
-    list.innerHTML = `${term && !exact && term.length <= 20 ? `<button class="p-row new" data-new="${esc(term)}"><span class="p-ck">＋</span><span><b>‘${esc(term)}’ 새로 추가</b><small>아직 앱에 들어온 적 없는 사람이면 실명으로 추가하세요</small></span></button>` : ''}
-      ${shown.map((n) => `<button class="p-row ${sel.has(n) ? 'on' : ''}" data-n="${esc(n)}">${avatar(n, 'sm')}<span><b>${esc(n)}</b></span><span class="p-ck">${sel.has(n) ? '✓' : ''}</span></button>`).join('')
-        || (term ? '' : '<div class="empty">아직 다른 참가자가 없어요.<br>위에 이름을 입력해 추가하세요.</div>')}`;
+    list.innerHTML = `${shown.map((n) => `<button class="p-row ${sel.has(n) ? 'on' : ''}" data-n="${esc(n)}">${avatar(n, 'sm')}<span><b>${esc(n)}</b></span><span class="p-ck">${sel.has(n) ? '✓' : ''}</span></button>`).join('')
+        || (term ? `<div class="empty">‘${esc(term)}’ 회원을 찾을 수 없어요.<br><small>등록된 STARS 회원만 고를 수 있어요. 운영진에게 등록을 요청하세요.</small></div>`
+                 : '<div class="empty">아직 다른 회원이 없어요.</div>')}`;
     ok.textContent = `선택 완료 · 나 포함 ${sel.size + 1}명`;
   };
   list.onclick = (e) => {
-    const b = e.target.closest('[data-n],[data-new]');
+    const b = e.target.closest('[data-n]');
     if (!b) return;
-    if (b.dataset.new) { sel.add(b.dataset.new); q.value = ''; }
-    else if (sel.has(b.dataset.n)) sel.delete(b.dataset.n);
+    if (sel.has(b.dataset.n)) sel.delete(b.dataset.n);
     else sel.add(b.dataset.n);
     draw();
   };
@@ -909,7 +901,7 @@ async function peopleSheet() {
   q.onkeydown = (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    if (q.value.trim()) (list.querySelector('[data-new]') || list.querySelector('[data-n]:not(.on)'))?.click();
+    if (q.value.trim()) { list.querySelector('[data-n]:not(.on)')?.click(); q.value = ''; draw(); }
     else q.blur();
   };
   ok.onclick = () => { closeSheet(true); apply(); };
@@ -937,25 +929,51 @@ function showDone(r, members) {
 }
 
 function adminSheet() {
-  let code = '';
-  let rows = [];
-  let mode = 'records', people = [];
+  let code = sessionStorage.getItem('wc_admin') || '';
+  let mode = 'people', rows = [], people = [], open = null, term = '';
   const sh = openSheet(`<h3>운영진 메뉴</h3>
-    <p class="muted">부적절하거나 중복된 인증을 무효 처리하고, 최종 순위를 내려받고, PIN을 잊은 참가자의 PIN을 초기화할 수 있어요.</p>
-    <div class="row"><input class="input" id="a-code" type="password" placeholder="관리자 코드" style="flex:2"><button class="btn dark" data-go>확인</button></div>
+    <div id="a-login"><p class="muted">회원 등록·관리, 기록 무효 처리, 공지, 최종 순위 다운로드를 할 수 있어요.</p>
+      <div class="row"><input class="input" id="a-code" type="password" placeholder="관리자 코드" style="flex:2"><button class="btn dark" data-go>확인</button></div></div>
     <div id="a-body"></div>`);
-  const body = sh.querySelector('#a-body');
+  const body = sh.querySelector('#a-body'), login = sh.querySelector('#a-login');
+  const tabs = () => `<div class="admin-tabs">
+      ${[['people', '👥 회원'], ['records', '📋 기록'], ['notice', '📢 공지']].map(([k, l]) => `<button class="btn ghost small ${mode === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}
+    </div>`;
+  const personRow = (p) => `<div class="p-admin ${open === p.id ? 'open' : ''}">
+      <div class="p-admin-main" data-open="${esc(p.id)}">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
+        <small>${p.total}회 인정 · 기록 ${p.records}건${p.last_day ? ` · 최근 ${mdw(p.last_day)}` : ''}</small></div>
+        <span class="tag ${p.locked ? 'red' : p.has_pin ? '' : 'gray'}">${p.locked ? '🔒 잠김' : p.has_pin ? 'PIN 설정' : '첫 로그인 전'}</span></div>
+      ${open === p.id ? `<div class="p-admin-act">
+        <button class="btn small ghost" data-rename="${esc(p.id)}" data-name="${esc(p.name)}">이름 변경</button>
+        ${p.has_pin || p.locked ? `<button class="btn small ghost" data-reset="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}
+        <button class="btn small danger" data-del="${esc(p.id)}" data-name="${esc(p.name)}" data-n="${p.records}">삭제</button></div>` : ''}
+    </div>`;
   const draw = () => {
-    const tabs = `<div class="admin-tabs"><button class="btn ghost small ${mode === 'records' ? 'on' : ''}" data-mode="records">기록</button><button class="btn ghost small ${mode === 'people' ? 'on' : ''}" data-mode="people">참가자 · PIN</button></div>`;
+    if (!code) { login.hidden = false; body.innerHTML = ''; return; }
+    login.hidden = true;
     if (mode === 'people') {
-      body.innerHTML = `${tabs}<p class="hint">참가자 ${people.length}명 · PIN을 초기화하면 다음 로그인 때 초대코드와 새 PIN으로 들어와요.</p>
-        ${people.map((p) => `<div class="p-admin">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
-          <small>기록 ${p.records}건 · ${p.locked ? '🔒 잠김' : p.has_pin ? 'PIN 설정됨' : 'PIN 없음'}</small></div>
-          ${p.has_pin || p.locked ? `<button class="btn small ghost" data-reset="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}</div>`).join('')}`;
+      const pins = people.filter((p) => p.has_pin).length, idle = people.filter((p) => !p.records).length;
+      const shown = term ? people.filter((p) => p.name.includes(term)) : people;
+      body.innerHTML = `${tabs()}
+        <div class="a-stats"><div><b>${people.length}</b><small>회원</small></div><div><b>${pins}</b><small>로그인 완료</small></div><div><b>${idle}</b><small>기록 없음</small></div></div>
+        <div class="a-add"><textarea class="input" id="a-names" rows="2" placeholder="등록할 이름 (여러 명은 줄바꿈·쉼표로 구분)"></textarea>
+          <button class="btn primary" data-add>회원 등록</button></div>
+        <input class="input" id="a-q" type="search" placeholder="🔍 회원 검색" value="${esc(term)}" autocomplete="off">
+        <div class="p-admin-list">${shown.map(personRow).join('') || '<div class="empty">회원이 없어요. 위에서 이름을 등록하세요.</div>'}</div>
+        <p class="hint">처음 들어올 때 입력한 4자리가 그 회원의 PIN이 돼요. 이름을 누르면 변경·PIN 초기화·삭제를 할 수 있어요.</p>`;
+      const q = body.querySelector('#a-q');
+      q.oninput = () => { term = q.value.trim(); const pos = q.selectionStart; draw(); const n = body.querySelector('#a-q'); n.focus(); n.setSelectionRange(pos, pos); };
       return;
     }
-    body.innerHTML = `${tabs}<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
-      <p class="hint">최근 기록 ${rows.length}건</p>
+    if (mode === 'notice') {
+      body.innerHTML = `${tabs()}
+        <p class="hint">홈 화면 맨 위에 모든 회원에게 보여요. 비우고 저장하면 공지가 내려가요.</p>
+        <textarea class="input" id="a-notice" rows="4" maxlength="300" placeholder="예) 이번 주 금요일 19시 정기 농구! 단체 인증 잊지 마세요 🏀">${esc(S.notice || '')}</textarea>
+        <div class="row" style="margin-top:8px"><button class="btn ghost" data-notice-clear>공지 내리기</button><button class="btn primary" data-notice-save>공지 저장</button></div>`;
+      return;
+    }
+    body.innerHTML = `${tabs()}<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
+      <p class="hint">최근 기록 ${rows.length}건 · 부적절하거나 중복된 인증은 무효 처리하세요. 단체 기록은 전원이 함께 처리돼요.</p>
       ${rows.map((s) => `<div class="admin-row ${s.status === 'void' ? 'void' : ''}">
         <div class="s-body"><div class="s-title"><b>${esc(s.creator_name)}</b> <span>${esc(s.sport_emoji)} ${esc(s.sport_name)}</span>
           ${s.status === 'void' ? '<span class="tag red">무효</span>' : ''}${s.group_size > 1 ? `<span class="tag">👥 ${s.group_size}명</span>` : ''}${s.in_period ? '' : '<span class="tag gray">연습</span>'}</div>
@@ -967,35 +985,59 @@ function adminSheet() {
   };
   const load = async () => {
     if (mode === 'people') people = await api.adminParticipants(code);
-    else rows = await api.adminRecords(code);
+    else if (mode === 'records') rows = await api.adminRecords(code);
     draw();
   };
-  sh.querySelector('[data-go]').onclick = async (e) => {
-    code = sh.querySelector('#a-code').value.trim();
-    const btn = e.currentTarget; busy(btn, true);
-    try { await load(); } catch (err) { handleErr(err); } finally { busy(btn, false); }
+  const run = async (btn, fn) => {
+    if (btn) busy(btn, true);
+    try { await fn(); } catch (err) { handleErr(err); if (btn?.isConnected) busy(btn, false); }
   };
+  sh.querySelector('[data-go]').onclick = (e) => run(e.currentTarget, async () => {
+    const c = sh.querySelector('#a-code').value.trim();
+    await api.adminCheck(c);
+    code = c; sessionStorage.setItem('wc_admin', c);
+    await load();
+  });
+  sh.querySelector('#a-code').onkeydown = (e) => { if (e.key === 'Enter') sh.querySelector('[data-go]').click(); };
   body.onclick = async (e) => {
-    const m = e.target.closest('[data-mode]');
-    if (m) { mode = m.dataset.mode; try { await load(); } catch (err) { handleErr(err); } return; }
-    const rs = e.target.closest('[data-reset]');
-    if (rs) {
-      if (!confirm(`${rs.dataset.name}님의 PIN을 초기화할까요?`)) return;
-      busy(rs, true);
-      try { await api.adminResetPin(code, rs.dataset.reset); await load(); toast('PIN을 초기화했어요'); }
-      catch (err) { handleErr(err); busy(rs, false); }
-      return;
+    const t = (sel) => e.target.closest(sel);
+    let el;
+    if ((el = t('[data-mode]'))) { mode = el.dataset.mode; open = null; return run(null, load); }
+    if ((el = t('[data-open]'))) { open = open === el.dataset.open ? null : el.dataset.open; return draw(); }
+    if ((el = t('[data-add]'))) {
+      const names = body.querySelector('#a-names').value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      if (!names.length) return toast('등록할 이름을 입력해 주세요');
+      return run(el, async () => {
+        const r = await api.adminAddParticipants(code, names);
+        S.people = null;
+        await load();
+        toast(`${r.added.length}명 등록${r.skipped.length ? ` · 이미 있음: ${r.skipped.join(', ')}` : ''}`);
+      });
     }
-    const t = e.target.closest('[data-toggle]');
-    if (t) {
-      busy(t, true);
-      try { await api.adminSetStatus(code, t.dataset.toggle, t.dataset.status); await load(); refreshAll(); toast('처리했어요'); }
-      catch (err) { handleErr(err); busy(t, false); }
-      return;
+    if ((el = t('[data-rename]'))) {
+      const name = prompt('새 이름 (기록은 그대로 유지돼요)', el.dataset.name);
+      if (!name || name.trim() === el.dataset.name) return;
+      return run(el, async () => { await api.adminRename(code, el.dataset.rename, name.trim()); S.people = null; await load(); refreshAll(); toast('이름을 바꿨어요'); });
     }
-    if (e.target.closest('[data-reload]')) { try { await load(); } catch (err) { handleErr(err); } return; }
-    if (e.target.closest('[data-csv]')) {
-      try {
+    if ((el = t('[data-reset]'))) {
+      if (!confirm(`${el.dataset.name}님의 PIN을 초기화할까요?\n다음 로그인 때 새로 입력한 번호가 PIN이 돼요.`)) return;
+      return run(el, async () => { await api.adminResetPin(code, el.dataset.reset); await load(); toast('PIN을 초기화했어요'); });
+    }
+    if ((el = t('[data-del]'))) {
+      const n = Number(el.dataset.n);
+      if (!confirm(`${el.dataset.name}님을 삭제할까요?${n ? `\n이 회원의 기록 ${n}건도 함께 삭제돼요.` : ''}`)) return;
+      return run(el, async () => { await api.adminDelete(code, el.dataset.del); open = null; S.people = null; await load(); refreshAll(); toast('삭제했어요'); });
+    }
+    if ((el = t('[data-notice-save]')) || (el = t('[data-notice-clear]'))) {
+      const text = el.dataset.noticeClear !== undefined ? '' : body.querySelector('#a-notice').value;
+      return run(el, async () => { await api.adminSetNotice(code, text); S.notice = text.trim() || null; render(); draw(); toast(text.trim() ? '공지를 올렸어요' : '공지를 내렸어요'); });
+    }
+    if ((el = t('[data-toggle]'))) {
+      return run(el, async () => { await api.adminSetStatus(code, el.dataset.toggle, el.dataset.status); await load(); refreshAll(); toast('처리했어요'); });
+    }
+    if (t('[data-reload]')) return run(null, load);
+    if (t('[data-csv]')) {
+      return run(null, async () => {
         const board = await api.leaderboard(S.token, 'all');
         const lines = [['순위', '이름', '인정횟수', '기록 수', '단체 인증', '운동일수']]
           .concat(board.map((r) => [r.total ? r.rank : '', r.name, r.total, r.records, r.groups, r.days]));
@@ -1005,9 +1047,15 @@ function adminSheet() {
         a.download = `겨울챌린지_순위_${todayKey()}.csv`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-      } catch (err) { handleErr(err); }
+      });
     }
   };
+  if (code) {
+    run(null, async () => {
+      try { await load(); } catch (err) { code = ''; sessionStorage.removeItem('wc_admin'); draw(); throw err; }
+    });
+  }
+  draw();
 }
 
 /* ================================================================== */
@@ -1025,16 +1073,14 @@ document.addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   const name = String(f.get('name') || '').trim(), pin = String(f.get('pin') || '').trim();
-  const typed = String(f.get('code') || '').trim();
-  const code = typed || S.code || '';
   if (!/^\d{4}$/.test(pin)) return toast('PIN은 숫자 4자리로 입력해 주세요');
   const btn = e.target.querySelector('button[type=submit]');
   busy(btn, true);
   try {
-    const r = await api.login(name, pin, code);
-    S.token = r.token; S.code = r.code || code; S.askCode = false;
+    const r = await api.login(name, pin);
+    S.token = r.token; S.code = r.code || S.code;
     localStorage.setItem('wc_token', r.token);
-    localStorage.setItem('wc_code', S.code);
+    if (S.code) localStorage.setItem('wc_code', S.code);
     localStorage.setItem('wc_name', r.name);
     navigator.storage?.persist?.().catch(() => {});
     applyBoot(await api.bootstrap(S.token));
@@ -1042,15 +1088,6 @@ document.addEventListener('submit', async (e) => {
     render(); refreshAll();
     toast(r.new ? `환영해요, ${r.name}님! PIN 4자리를 꼭 기억해 두세요 🔒` : `환영해요, ${r.name}님! 🏀`);
   } catch (err) {
-    if (err.needCode) {
-      S.askCode = true;
-      render();
-      const form = $('#login-form');
-      form.name.value = name; form.pin.value = pin;
-      form.code?.focus();
-      toast(err.message);
-      return;
-    }
     handleErr(err); busy(btn, false);
   }
 });
