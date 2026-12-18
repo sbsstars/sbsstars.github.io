@@ -74,7 +74,7 @@ apps-script/Code.gs          사진 업로드용 구글 Apps Script
 ## 4. 직원 공지 예시
 
 > 🏀 겨울 운동 챌린지 오픈! (1/1 ~ 2/28)
-> 👉 접속: https://jehun8433.github.io/winter-challenge/
+> 👉 접속: https://sbsstars.github.io/
 > 🔑 등록된 이름(실명) + PIN 4자리 (처음 입력한 번호가 내 PIN)
 > 📱 아이폰: Safari 공유 버튼 → 홈 화면에 추가 / 안드로이드: ⋮ → 홈 화면에 추가
 
