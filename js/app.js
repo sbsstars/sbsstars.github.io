@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=17';
+import { getApi, isDemo } from './api.js?v=18';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -74,6 +74,25 @@ function toast(msg) {
 let onSheetClose = null;
 let sheetHist = false; // 시트용 history 항목을 쌓았는지
 let ignorePop = 0;     // 우리가 직접 history.back() 한 횟수
+// 시트·확인 창이 열린 동안 뒤 화면이 같이 스크롤되지 않게 고정한다 (iOS는 overflow:hidden 만으로는 안 막힘)
+let lockY = null;
+function lockScroll() {
+  if (lockY !== null) return;
+  lockY = window.scrollY;
+  Object.assign(document.body.style, { position: 'fixed', top: `-${lockY}px`, left: '0', right: '0', width: '100%' });
+}
+function unlockScroll() {
+  if (lockY === null) return;
+  if (document.querySelector('#sheet-root.open') || document.querySelector('.dialog-root')) return;
+  const y = lockY; lockY = null;
+  Object.assign(document.body.style, { position: '', top: '', left: '', right: '', width: '' });
+  window.scrollTo(0, y);
+}
+// 바탕(어두운 부분)이나 손잡이를 끌어도 뒤 화면이 움직이지 않게
+document.addEventListener('touchmove', (e) => {
+  if (e.target.closest?.('.backdrop, .dialog-root') && !e.target.closest('.dialog')) e.preventDefault();
+}, { passive: false });
+
 function openSheet(html, { onClose } = {}) {
   const root = $('#sheet-root');
   onSheetClose = null;
@@ -82,6 +101,7 @@ function openSheet(html, { onClose } = {}) {
     <div class="sheet-body">${html}</div></div>`;
   root.classList.add('open');
   document.body.classList.add('sheet-open');
+  lockScroll();
   fitSheet();
   const sheet = root.querySelector('.sheet');
   root.querySelector('.backdrop').onclick = () => closeSheet();
@@ -98,6 +118,7 @@ function closeSheet(silent) {
   root.innerHTML = '';
   root.style.top = ''; root.style.height = '';
   document.body.classList.remove('sheet-open', 'kb-open');
+  unlockScroll();
   if (sheetHist) { sheetHist = false; ignorePop++; history.back(); }
   const f = onSheetClose; onSheetClose = null;
   if (!silent && f) f();
@@ -172,6 +193,7 @@ function openDialog(html) {
   el.className = 'dialog-root';
   el.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(el);
+  lockScroll();
   fitDialog();
   requestAnimationFrame(() => el.classList.add('show'));
   el.onclick = (e) => { if (e.target === el) closeDialog(); };
@@ -181,6 +203,7 @@ function closeDialog(value = false) {
   const el = document.querySelector('.dialog-root');
   if (!el) return false;
   el.remove();
+  unlockScroll();
   const f = dialogDone; dialogDone = null;
   if (f) f(value);
   return true;
@@ -365,7 +388,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=17" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=18" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -397,7 +420,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=17" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=18" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
@@ -715,7 +738,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="tab" data-tab="home" aria-label="홈으로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=17" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=18" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
