@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=19';
+import { getApi, isDemo } from './api.js?v=20';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -389,7 +389,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=19" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=20" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -421,7 +421,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=19" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=20" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
@@ -741,7 +741,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=19" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=20" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -771,7 +771,7 @@ function viewInfo() {
   <section class="card">
     <div class="card-head"><h2>📸 기록 방법</h2></div>
     <ol class="steps" style="margin:0;padding:0">
-      <li><span><b>홈에서 ‘운동 기록하기’</b><small>종목과 날짜를 고르세요. 지난 날짜도 캘린더에서 기록할 수 있어요.</small></span></li>
+      <li><span><b>하단 가운데 ＋ 버튼</b><small>종목과 날짜를 고르세요. 지난 날짜도 캘린더에서 기록할 수 있어요.</small></span></li>
       <li><span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이는 사진이면 돼요. 앨범 사진도 OK.</small></span></li>
       <li><span><b>단체 운동이면 ‘STARS 단체’</b><small>함께한 사람을 나 포함 ${g.min}명 이상 고르면, 한 명만 올려도 모두에게 ${g.pts}회씩 기록돼요.</small></span></li>
     </ol>
