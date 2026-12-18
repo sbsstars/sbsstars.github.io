@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=14';
+import { getApi, isDemo } from './api.js?v=15';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -365,7 +365,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=14" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=15" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -397,7 +397,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=14" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=15" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
@@ -614,7 +614,7 @@ function viewInfo() {
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=14" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=15" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -1005,7 +1005,7 @@ function adminPeople() {
         ${p.has_pin || p.locked ? `<button class="btn small ghost" data-a="reset" data-id="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}
         <button class="btn small danger" data-a="del" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-n="${p.records}">삭제</button></div>` : ''}
     </div>`;
-  return `<div class="a-stats"><div><b>${people.length}</b><small>회원</small></div><div><b>${pins}</b><small>로그인 완료</small></div><div><b>${idle}</b><small>기록 없음</small></div></div>
+  return `<div class="a-stats"><div><b>${people.length}<i>명</i></b><small>전체 회원</small></div><div><b>${pins}<i>명</i></b><small>로그인 완료</small></div><div><b>${idle}<i>명</i></b><small>아직 기록 없는 회원</small></div></div>
     <section class="card stack">
       <div class="card-head"><h2>회원 등록</h2></div>
       <textarea class="input a-names" id="a-names" rows="3" placeholder="이름을 입력하세요. 여러 명은 줄바꿈이나 쉼표로 구분해요."></textarea>

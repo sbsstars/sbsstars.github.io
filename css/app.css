@@ -483,3 +483,5 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 .pin-input { -webkit-text-security: disc; text-security: disc; }
 .pin-input:placeholder-shown { -webkit-text-security: none; }
 body.typing #view { padding-bottom: 45vh; }
+.a-stats b i { font-style: normal; font-size: 13px; font-weight: 700; margin-left: 1px; }
+.a-stats small { display: block; line-height: 1.3; }
