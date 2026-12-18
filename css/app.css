@@ -91,9 +91,12 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .stack { display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------- 로그인 ---------- */
-.login { min-height: calc(100vh - 140px); display: flex; flex-direction: column; justify-content: center; gap: 22px; }
-.login-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.login-hero h1 { font-size: 30px; line-height: 1.2; font-weight: 800; letter-spacing: -0.03em; }
+/* 위쪽 정렬: 키보드가 올라와도 입력칸이 가려지지 않아 화면이 움직이지 않게 (가운데 정렬이면 iOS가 화면을 밀어 올렸다 내려 흔들림) */
+.login { display: flex; flex-direction: column; gap: 16px; padding-top: 2px; }
+.login .card { padding-top: 16px; padding-bottom: 16px; }
+.login .stack { gap: 11px; }
+.login-hero { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.login-hero h1 { font-size: 25px; line-height: 1.2; font-weight: 800; letter-spacing: -0.03em; }
 .login-hero .pill { background: var(--brand); color: #fff; border-radius: 999px; padding: 6px 12px; font-size: 13px; font-weight: 650; }
 .demo-badge { display: inline-block; background: var(--navy-soft); color: var(--navy); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; font-weight: 650; }
 
@@ -396,7 +399,7 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 
 /* ---------- SBS STARS 브랜딩 ---------- */
 .splash .emblem { width: 84px; height: 84px; animation: bounce 1s ease-in-out infinite; }
-.login-badge { width: 168px; height: 168px; filter: drop-shadow(0 12px 24px rgba(10,42,77,.28)); margin-bottom: 4px; }
+.login-badge { width: 100px; height: 100px; filter: drop-shadow(0 12px 24px rgba(10,42,77,.28)); margin-bottom: 4px; }
 .login-hero .eyebrow { color: var(--brand-2); letter-spacing: .1em; }
 .brand { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0; }
 .brand img { width: 26px; height: 26px; }
