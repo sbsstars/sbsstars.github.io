@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=15';
+import { getApi, isDemo } from './api.js?v=16';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -365,7 +365,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=15" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=16" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -397,7 +397,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=15" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=16" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
@@ -437,6 +437,95 @@ function dateLabel(k) {
   const tk = todayKey(), yest = ymd(new Date(Date.now() - DAY));
   return k === tk ? '오늘' : k === yest ? '어제' : `${parseDay(k).getMonth() + 1}/${parseDay(k).getDate()}`;
 }
+/* ---------- 종목: 자주 쓰는 순서 + 똑똑한 검색 ---------- */
+// 내가 많이 기록한 종목 → 최근에 쓴 종목 → 기본 순서
+function sportsByUse() {
+  const use = {};
+  (S.mine || []).forEach((r) => {
+    const u = (use[r.sport_id] ||= { n: 0, last: '' });
+    u.n++; if (r.day > u.last) u.last = r.day;
+  });
+  return S.sports.map((s, i) => ({ s, i, u: use[s.id] || { n: 0, last: '' } }))
+    .sort((a, b) => b.u.n - a.u.n || b.u.last.localeCompare(a.u.last) || a.i - b.i)
+    .map((x) => x.s);
+}
+const SPORT_ALIAS = {
+  '농구': '바스켓 농구공 슛 basketball',
+  '헬스': '웨이트 짐 gym pt 피티 근력 근육 크로스핏 헬스장 fitness',
+  '러닝': '달리기 조깅 마라톤 런닝 뛰기 run running',
+  '축구·풋살': '축구 풋살 공차기 soccer football',
+  '배드민턴': '민턴 badminton',
+  '수영': '수영장 swim swimming',
+  '자전거': '사이클 라이딩 따릉이 bike cycling',
+  '요가·필라테스': '요가 필라테스 스트레칭 yoga pilates',
+  '테니스': 'tennis',
+  '골프': '스크린골프 라운딩 golf',
+  '복싱': '권투 킥복싱 boxing',
+  '등산': '산책 걷기 하이킹 트레킹 hiking',
+};
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const choseong = (t) => [...t].map((c) => {
+  const k = c.charCodeAt(0) - 0xAC00;
+  return k >= 0 && k < 11172 ? CHO[Math.floor(k / 588)] : c;
+}).join('');
+const norm = (t) => String(t).toLowerCase().replace(/[\s·.,-]/g, '');
+/** 검색어에 맞는 종목 (이름 > 초성 > 비슷한 말 순으로 점수) */
+function searchSports(q) {
+  const n = norm(q);
+  if (!n) return sportsByUse();
+  const onlyCho = /^[ㄱ-ㅎ]+$/.test(n);
+  return sportsByUse().map((s) => {
+    const name = norm(s.name), alias = norm(SPORT_ALIAS[s.name] || '');
+    let score = 0;
+    if (name.startsWith(n)) score = 4;
+    else if (name.includes(n)) score = 3;
+    else if (onlyCho && choseong(name).includes(n)) score = 2;
+    else if (alias.includes(n) || (onlyCho && choseong(alias).includes(n))) score = 1;
+    return { s, score };
+  }).filter((x) => x.score).sort((a, b) => b.score - a.score).map((x) => x.s);
+}
+function sportSheet() {
+  const cur = currentSport();
+  const used = new Set((S.mine || []).map((r) => r.sport_id));
+  const sh = openSheet(`<h3>종목 찾기</h3>
+    <div class="p-search"><input class="input" id="sp-q" type="search" placeholder="🔍 종목 검색 (예: 웨이트, ㅂㄷ)"
+      autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
+    <div id="sp-list"></div>`);
+  const q = sh.querySelector('#sp-q'), list = sh.querySelector('#sp-list');
+  const tile = (s) => `<button class="sp-tile ${cur && s.id === cur.id ? 'on' : ''}" data-id="${s.id}"><span>${esc(s.emoji)}</span><b>${esc(s.name)}</b></button>`;
+  const draw = () => {
+    const term = q.value.trim();
+    const found = searchSports(term);
+    const recent = term ? [] : sportsByUse().filter((s) => used.has(s.id)).slice(0, 4);
+    const exact = S.sports.some((s) => norm(s.name) === norm(term));
+    list.innerHTML = `
+      ${recent.length ? `<p class="sp-lbl">자주 쓴 종목</p><div class="sp-grid">${recent.map(tile).join('')}</div><p class="sp-lbl">전체 종목</p>` : ''}
+      ${found.length ? `<div class="sp-grid">${found.map(tile).join('')}</div>` : `<div class="empty">‘${esc(term)}’ 종목이 없어요.</div>`}
+      ${term && !found.length && !exact && term.length <= 20 && !/^[ㄱ-ㅎ]+$/.test(term)
+        ? `<button class="btn ghost sp-add" data-add="${esc(term)}">＋ ‘${esc(term)}’ 새 종목으로 추가</button>`
+        : !term ? '<button class="btn ghost sp-add" data-add="">＋ 찾는 종목이 없어요 · 새 종목 추가</button>' : ''}`;
+  };
+  q.oninput = draw;
+  q.onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = list.querySelector('.sp-tile, .sp-add');
+    if (q.value.trim() && first) first.click(); else q.blur();
+  };
+  list.onclick = (e) => {
+    const t = e.target.closest('.sp-tile');
+    if (t) {
+      S.selSport = Number(t.dataset.id); localStorage.setItem('wc_sport', S.selSport);
+      closeSheet(); render();
+      const on = $('.log .chips .on'); on?.scrollIntoView({ inline: 'center', block: 'nearest' });
+      return;
+    }
+    const a = e.target.closest('.sp-add');
+    if (a) actions['add-sport']({ dataset: { name: a.dataset.add } });  // 시트를 닫지 않고 내용만 바꿈 (뒤로가기 기록이 꼬이지 않게)
+  };
+  draw();
+}
+
 function logCard() {
   const f = S.form;
   const g = G();
@@ -448,8 +537,8 @@ function logCard() {
   return `<section class="card log" id="log">
     <div class="card-head"><h2>운동 기록하기</h2><span class="sub">1건 = 1회</span></div>
     <div class="chips">
-      ${S.sports.map((s) => `<button class="chip ${cur && s.id === cur.id ? 'on' : ''}" data-action="sport" data-id="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join('')}
-      <button class="chip add" data-action="add-sport">＋ 종목 추가</button>
+      <button class="chip search" data-action="sport-search" aria-label="종목 찾기">🔍</button>
+      ${sportsByUse().map((s) => `<button class="chip ${cur && s.id === cur.id ? 'on' : ''}" data-action="sport" data-id="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join('')}
     </div>
     <div class="f-row"><span class="f-lbl">날짜</span>
       <div class="seg">
@@ -614,7 +703,7 @@ function viewInfo() {
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=15" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=16" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -826,12 +915,14 @@ const actions = {
     catch (e) { handleErr(e); }
   },
 
-  'add-sport'() {
+  'sport-search'() { sportSheet(); },
+  'add-sport'(el) {
+    const preset = el?.dataset?.name || '';
     const EMOJIS = ['🏀', '🏋️', '🏃', '⚽', '🏸', '🏊', '🚴', '🧘', '🎾', '⛳', '🥊', '🧗', '🥾', '🏓', '🏐', '⛸️', '🛹', '🏂', '🤸', '🚣', '🏒', '🥋', '🚶', '💪'];
     let pick = '💪';
     const sh = openSheet(`<h3>종목 추가</h3><p class="muted">추가한 종목은 모든 참가자가 함께 쓸 수 있어요.</p>
       <div class="emoji-grid">${EMOJIS.map((e) => `<button type="button" class="${e === pick ? 'on' : ''}" data-e="${e}">${e}</button>`).join('')}</div>
-      <input class="input" id="sport-name" maxlength="20" placeholder="예: 클라이밍, 스쿼시">
+      <input class="input" id="sport-name" maxlength="20" placeholder="예: 클라이밍, 스쿼시" value="${esc(preset)}">
       <button class="btn primary big" data-ok>추가하기</button>`);
     sh.querySelector('.emoji-grid').onclick = (e) => {
       const b = e.target.closest('[data-e]'); if (!b) return;
@@ -1207,8 +1298,19 @@ window.addEventListener('scroll', () => {
   else return;
   lastY = y;
 }, { passive: true });
-document.addEventListener('focusin', (e) => { if (e.target.matches('input:not([type=date]), textarea')) document.body.classList.add('typing'); });
-document.addEventListener('focusout', () => document.body.classList.remove('typing'));
+// 입력 중 표시: 키보드를 내리며 버튼을 누를 때 화면이 바로 줄어들면 버튼이 손가락 밑에서 움직이므로, 빼는 건 잠깐 늦춘다
+let typingTimer;
+document.addEventListener('focusin', (e) => {
+  if (!e.target.matches('input:not([type=date]):not([type=file]), textarea')) return;
+  clearTimeout(typingTimer);
+  document.body.classList.add('typing');
+});
+document.addEventListener('focusout', () => {
+  clearTimeout(typingTimer);
+  typingTimer = setTimeout(() => {
+    if (!document.activeElement?.matches?.('input, textarea')) document.body.classList.remove('typing');
+  }, 600);
+});
 
 // 앱으로 돌아오면 최신 상태로
 document.addEventListener('visibilitychange', async () => {
