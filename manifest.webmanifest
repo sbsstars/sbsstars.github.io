@@ -1,6 +1,6 @@
 {
-  "name": "농구 비수기 겨울 이벤트",
-  "short_name": "겨울챌린지",
+  "name": "SBS STARS 겨울 챌린지",
+  "short_name": "STARS 챌린지",
   "scope": "./",
   "display": "standalone",
   "background_color": "#FAF7F2",
@@ -18,10 +18,12 @@
       "type": "image/png"
     },
     {
-      "src": "icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ],
-  "id": "./"
+  "id": "./",
+  "description": "SBS STARS 농구 동호회 겨울 운동 챌린지"
 }

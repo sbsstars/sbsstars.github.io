@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=4';
+import { getApi, isDemo } from './api.js?v=5';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -22,7 +22,7 @@ const timeAgo = (d) => {
   if (s < DAY / 1000) return `${Math.floor(s / 3600)}시간 전`;
   return mdw(d);
 };
-const PALETTE = ['#F26B1D', '#2B4C7E', '#2F9E6F', '#8E5CD9', '#D99A00', '#D9486B', '#1F8FA8'];
+const PALETTE = ['#F07C00', '#0A2A4D', '#0077BE', '#2F9E6F', '#8E5CD9', '#C9962E', '#D9486B'];
 const colorOf = (name) => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
 const avatar = (name, cls = '') => `<div class="avatar ${cls}" style="background:${colorOf(name)}">${esc(String(name || '?').slice(0, 1))}</div>`;
 const ICON = {
@@ -220,7 +220,7 @@ async function processPhoto(file, label) {
     ctx.textBaseline = 'alphabetic';
     ctx.font = `800 ${Math.round(fs * 0.72)}px "Pretendard Variable", -apple-system, sans-serif`;
     ctx.fillStyle = '#FF8A4C';
-    ctx.fillText('WINTER CHALLENGE', fs * 0.8, h - fs * 1.75);
+    ctx.fillText('SBS STARS · WINTER CHALLENGE', fs * 0.8, h - fs * 1.75);
     let fs2 = fs;
     ctx.font = `700 ${fs2}px "Pretendard Variable", -apple-system, sans-serif`;
     while (fs2 > 10 && ctx.measureText(label).width > w - fs * 1.6) {
@@ -323,8 +323,8 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <div class="ball big">🏀</div>
-      <p class="eyebrow">Winter Challenge 2027</p>
+      <img class="login-badge" src="img/stars-badge.webp" alt="SBS STARS">
+      <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
     </div>
@@ -353,6 +353,7 @@ function viewHome() {
   const wTotal = week.reduce((a, w) => a + w.n, 0);
 
   return `
+  <div class="brand"><img src="icons/emblem.svg" alt=""><b>SBS STARS</b><span>Winter Challenge 2027</span></div>
   <header class="top">
     <div>
       ${ddayChip()}
@@ -416,7 +417,7 @@ function logCard() {
     <div class="f-row"><span class="f-lbl">누구와</span>
       <div class="seg">
         <button class="${f.group ? '' : 'on'}" data-action="f-mode" data-group="0">혼자</button>
-        <button class="${f.group ? 'on' : ''}" data-action="f-mode" data-group="1">👥 동호회 단체</button>
+        <button class="${f.group ? 'on' : ''}" data-action="f-mode" data-group="1">👥 STARS 단체</button>
       </div></div>
     ${f.group ? `<div class="group-box">
       <div class="members">
@@ -481,7 +482,7 @@ function viewCal() {
       ${WD.map((w) => `<div class="wd">${w}</div>`).join('')}
       ${cells.join('')}
     </div>
-    <div class="legend">적게 <span style="background:#FFE6D6"></span><span style="background:#FFC9A6"></span><span style="background:#FF9C5F"></span><span style="background:#F26B1D"></span> 많이</div>
+    <div class="legend">적게 <span style="background:#FFEBCC"></span><span style="background:#FFD08A"></span><span style="background:#FFAA33"></span><span style="background:#F07C00"></span> 많이</div>
   </section>
   <section class="card">
     <div class="card-head"><h2>${mdw(S.day)}</h2><span class="sub">${map[S.day]?.pts ? `${map[S.day].pts}회` : ''}</span></div>
@@ -536,7 +537,7 @@ function viewRank() {
           <small>${r.days}일 운동${r.groups ? ` · 단체 ${r.groups}번` : ''}${r.last_emoji ? ` · 최근 ${esc(r.last_emoji)}` : ''}</small></div>
         <span class="tm">${r.total}회</span></div>`).join('') || '<div class="empty">아직 참가자가 없어요</div>'}
     </div>
-    <p class="hint" style="margin-top:12px">이벤트 기간 내 인정 횟수 합계 기준이에요. 기록 1건 = 1회, 동호회원 ${g.min}명 이상 단체 인증 = 각자 ${g.pts}회.</p>
+    <p class="hint" style="margin-top:12px">이벤트 기간 내 인정 횟수 합계 기준이에요. 기록 1건 = 1회, STARS 회원 ${g.min}명 이상 단체 인증 = 각자 ${g.pts}회.</p>
   </section>`;
 }
 
@@ -570,9 +571,10 @@ function viewInfo() {
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
   <section class="poster">
-    <p class="eyebrow">Winter Challenge 2027</p>
+    <img class="badge" src="img/stars-badge.webp" alt="SBS STARS">
+    <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
-    <p>추운 겨울에도 멈추지 않는 우리.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
+    <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
     <div class="period">🗓️ ${dot(start)} – ${dot(endIncl)}</div>
     <div class="progress"><div class="track"><div style="width:${pct}%"></div></div>
       <small><span>${eventPhase() === 'before' ? '시작 전' : eventPhase() === 'after' ? '종료' : `${Math.round(pct)}% 진행`}</span><span>3월 시상</span></small></div>
@@ -584,7 +586,7 @@ function viewInfo() {
       <li><span><b>농구·헬스·러닝 등 모든 운동</b>이 인정돼요. 목록에 없으면 종목을 직접 추가하세요.</span></li>
       <li><span>순위는 <b>운동 인증 횟수의 합계</b>로 정해요. 운동 시간은 상관없어요.</span></li>
       <li><span>운동하고 <b>사진 1장</b>으로 인증하면 <b>1회</b>. 하루에 여러 번 해도 모두 인정돼요.</span></li>
-      <li><span>👥 <b>동호회원 ${g.min}명 이상 단체 운동</b>을 인증하면 <b>참여자 각자 ${g.pts}회</b>로 인정돼요.</span></li>
+      <li><span>👥 <b>STARS 회원 ${g.min}명 이상 단체 운동</b>을 인증하면 <b>참여자 각자 ${g.pts}회</b>로 인정돼요.</span></li>
     </ul>
   </section>
 
@@ -601,7 +603,7 @@ function viewInfo() {
     <ol class="steps" style="margin:0;padding:0">
       <li><span><b>홈에서 ‘운동 기록하기’</b><small>종목과 날짜를 고르세요. 지난 날짜도 캘린더에서 기록할 수 있어요.</small></span></li>
       <li><span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이는 사진이면 돼요. 앨범 사진도 OK.</small></span></li>
-      <li><span><b>단체 운동이면 ‘동호회 단체’</b><small>함께한 사람을 나 포함 ${g.min}명 이상 고르면, 한 명만 올려도 모두에게 ${g.pts}회씩 기록돼요.</small></span></li>
+      <li><span><b>단체 운동이면 ‘STARS 단체’</b><small>함께한 사람을 나 포함 ${g.min}명 이상 고르면, 한 명만 올려도 모두에게 ${g.pts}회씩 기록돼요.</small></span></li>
     </ol>
   </section>
 
@@ -617,7 +619,7 @@ function viewInfo() {
   </section>
 
   <section class="card">
-    <div class="profile">${avatar(S.me.name, 'lg')}<div><b>${esc(S.me.name)}</b><p class="hint">참가 중</p></div></div>
+    <div class="profile">${avatar(S.me.name, 'lg')}<div><b>${esc(S.me.name)}</b><p class="hint">SBS STARS · 챌린지 참가 중</p></div></div>
     <div class="menu">
       <button data-action="a2hs">홈 화면에 앱 추가하기</button>
       <button data-action="admin">운영진 메뉴</button>
@@ -855,7 +857,7 @@ async function peopleSheet() {
   const sh = openSheet(`<h3>함께한 사람</h3>
     <div class="p-search"><input class="input" id="p-q" type="search" name="wc-member-search" placeholder="🔍 검색하거나 새로 입력"
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
-      <p class="hint">같이 운동한 동호회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증!</p></div>
+      <p class="hint">같이 운동한 STARS 회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증!</p></div>
     <div id="p-list" class="p-list"><div class="skeleton" style="height:120px"></div></div>
     <button class="btn primary big p-ok" data-ok>선택 완료</button>`, { onClose: apply });
   const q = sh.querySelector('#p-q'), list = sh.querySelector('#p-list'), ok = sh.querySelector('[data-ok]');
