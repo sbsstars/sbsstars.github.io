@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=10';
+import { getApi, isDemo } from './api.js?v=11';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -365,7 +365,7 @@ function viewLogin() {
     </div>
     <form id="login-form" class="card stack" autocomplete="off">
       <label class="field">이름<input name="name" required maxlength="20" placeholder="등록된 이름 (실명)" value="${esc(localStorage.getItem('wc_name') || '')}" autocomplete="off"></label>
-      <label class="field">PIN 4자리<input name="pin" required type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="숫자 4자리" autocomplete="off" class="pin-input"></label>
+      <label class="field">PIN 4자리<input name="pin" required type="text" inputmode="numeric" maxlength="4" placeholder="숫자 4자리" autocomplete="off" autocorrect="off" spellcheck="false" class="pin-input"></label>
       <button class="btn primary big" type="submit">입장하기</button>
       <p class="hint">운영진이 등록한 STARS 회원만 들어올 수 있어요.<br>처음이면 지금 입력한 4자리가 내 PIN이 돼요.<br>한 번 들어오면 이 기기에서는 로그인이 유지돼요.</p>
       ${isDemo ? '<span class="demo-badge">데모 모드 · <b>김도윤</b>·<b>이서연</b> 등 + 아무 PIN</span>' : ''}
@@ -751,7 +751,7 @@ async function boot() {
 function pinSheet() {
   const sh = openSheet(`<h3>🔒 PIN 4자리를 정해 주세요</h3>
     <p class="muted">다른 기기에서 다시 들어올 때 <b>이름 + PIN</b>으로 로그인해요. 다른 사람이 내 이름으로 들어오는 것도 막아줘요.</p>
-    <input class="input pin-input" id="pin-new" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="숫자 4자리" autocomplete="off">
+    <input class="input pin-input" id="pin-new" type="text" inputmode="numeric" maxlength="4" placeholder="숫자 4자리" autocomplete="off">
     <button class="btn primary big" data-save>PIN 저장</button>`);
   sh.querySelector('[data-save]').onclick = async (e) => {
     const pin = sh.querySelector('#pin-new').value.trim();
@@ -1105,6 +1105,17 @@ async function adminAction(el) {
 document.addEventListener('click', (e) => {
   const el = e.target.closest('#admin [data-a]');
   if (el && S.tab === 'admin') adminAction(el);
+});
+// 로그인 칸을 누르면 키보드가 올라온 뒤 그 칸이 보이도록 올린다 (iOS)
+document.addEventListener('focusin', (e) => {
+  if (!e.target.closest?.('#login-form') || !e.target.matches('input')) return;
+  setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+});
+// PIN 칸은 숫자만, 4자리 넘으면 자르기
+document.addEventListener('input', (e) => {
+  if (!e.target.classList?.contains('pin-input')) return;
+  const v = e.target.value.replace(/\D/g, '').slice(0, 4);
+  if (v !== e.target.value) e.target.value = v;
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'a-code') $('[data-a="go"]')?.click();
