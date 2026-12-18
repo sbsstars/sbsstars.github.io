@@ -1,24 +1,40 @@
 -- =====================================================================
---  겨울 운동 챌린지 — Supabase 스키마
+--  겨울 운동 챌린지 — Supabase 스키마 (v2: 횟수 기준)
 --  Supabase 대시보드 > SQL Editor 에 이 파일 전체를 붙여넣고 Run.
---  (여러 번 실행해도 안전하도록 작성됨)
+--  (여러 번 실행해도 안전하도록 작성됨. 초대코드·관리자 코드·참가자는 유지됨)
+--
+--  인정 규칙
+--   - 기록 1건 = 1회 (하루에 몇 번이든 OK)
+--   - 동호회원 4명 이상 단체 운동 인증 = 참여자 각자 3회
+--   - 순위 = 이벤트 기간 내 인정 횟수 합계
 --
 --  보안 구조: 테이블은 전부 잠그고(RLS + revoke), 브라우저는 아래
 --  RPC 함수만 호출한다. 함수는 참가자 token 으로 본인을 확인한다.
 -- =====================================================================
 
-create extension if not exists btree_gist;
+-- 0) v1(시간 기준) 정리 ---------------------------------------------------
+drop view if exists v_sessions cascade;
+drop table if exists sessions cascade;
+drop function if exists start_session(uuid, bigint, text);
+drop function if exists end_session(uuid, uuid, text, timestamptz);
+drop function if exists cancel_session(uuid, uuid);
+drop function if exists add_manual_session(uuid, bigint, timestamptz, timestamptz, text, text, text);
+drop function if exists delete_session(uuid, uuid);
+drop function if exists my_sessions(uuid);
+drop function if exists admin_sessions(text, int);
 
 -- 1) 이벤트 설정 (1행 고정) --------------------------------------------
 create table if not exists app_config (
-  id                  int primary key default 1 check (id = 1),
-  invite_code         text not null,                 -- 직원에게 공지할 초대코드
-  admin_code          text not null,                 -- 운영진용 관리자 코드
-  event_start         timestamptz not null default '2027-01-01 00:00:00+09',
-  event_end           timestamptz not null default '2027-03-01 00:00:00+09',  -- 미포함(2/28 24:00까지)
-  max_session_minutes int not null default 300,      -- 1회 최대 인정 시간(분)
-  min_session_minutes int not null default 10        -- 이보다 짧으면 랭킹 미반영(분)
+  id           int primary key default 1 check (id = 1),
+  invite_code  text not null,                 -- 직원에게 공지할 초대코드
+  admin_code   text not null,                 -- 운영진용 관리자 코드
+  event_start  timestamptz not null default '2027-01-01 00:00:00+09',
+  event_end    timestamptz not null default '2027-03-01 00:00:00+09'  -- 미포함(2/28 24:00까지)
 );
+alter table app_config drop column if exists max_session_minutes;
+alter table app_config drop column if exists min_session_minutes;
+alter table app_config add column if not exists group_min    int not null default 4;  -- 단체 인정 최소 인원
+alter table app_config add column if not exists group_points int not null default 3;  -- 단체 인증 시 1인당 인정 횟수
 insert into app_config (id, invite_code, admin_code)
 values (1, 'WINTER2027', 'change-me-admin')
 on conflict (id) do nothing;
@@ -48,60 +64,73 @@ insert into sports (name, emoji, sort) values
 on conflict (name) do nothing;
 
 -- 4) 운동 기록 -------------------------------------------------------------
-create table if not exists sessions (
+--  단체 인증은 참여자마다 1행씩 만들고 group_id 로 묶는다.
+create table if not exists records (
   id             uuid primary key default gen_random_uuid(),
   participant_id uuid not null references participants(id) on delete cascade,
   sport_id       bigint not null references sports(id),
-  started_at     timestamptz not null,
-  ended_at       timestamptz,                         -- null = 운동 중
-  start_photo    text,                                -- 구글 드라이브 파일 ID
-  end_photo      text,
+  day            date not null,                       -- 운동한 날 (한국 날짜)
+  photo          text not null,                       -- 구글 드라이브 파일 ID
   memo           text check (memo is null or char_length(memo) <= 100),
-  is_manual      boolean not null default false,      -- 직접 입력 기록
+  group_id       uuid,                                -- 단체 인증 묶음 (개인 기록은 null)
+  group_size     int not null default 1,
+  points         int not null default 1,              -- 이 기록의 인정 횟수 (개인 1 / 단체 3)
+  created_by     uuid references participants(id) on delete set null,  -- 기록을 올린 사람
   status         text not null default 'ok' check (status in ('ok','void')),  -- void = 운영진 무효 처리
   created_at     timestamptz not null default now(),
-  check (ended_at is null or ended_at > started_at),
-  -- ★ 같은 사람의 운동 시간이 겹치면 DB가 저장을 거부 (진행 중 기록은 끝이 무한대로 취급)
-  constraint sessions_no_overlap exclude using gist (
-    participant_id with =,
-    tstzrange(started_at, coalesce(ended_at, 'infinity'::timestamptz), '[)') with &&
-  ) where (status = 'ok')
+  unique (group_id, participant_id)
 );
--- 진행 중인 운동은 1인 1개
-create unique index if not exists sessions_one_active
-  on sessions (participant_id) where ended_at is null and status = 'ok';
-create index if not exists sessions_started_idx on sessions (started_at desc);
+create index if not exists records_day_idx   on records (day desc, created_at desc);
+create index if not exists records_pid_idx   on records (participant_id);
+create index if not exists records_group_idx on records (group_id);
 
 -- 5) 잠금: 테이블 직접 접근 금지 -------------------------------------------
 alter table app_config   enable row level security;
 alter table participants enable row level security;
 alter table sports       enable row level security;
-alter table sessions     enable row level security;
-revoke all on app_config, participants, sports, sessions from anon, authenticated;
+alter table records      enable row level security;
+revoke all on app_config, participants, sports, records from anon, authenticated;
 
 -- 6) 계산용 뷰 --------------------------------------------------------------
---   minutes          : 실제 운동 시간(분)
---   in_period        : 이벤트 기간 내 시작 여부
---   credited_minutes : 랭킹에 반영되는 시간(기간 내 + 최소시간 이상 + 최대시간 캡 + 무효 아님)
-create or replace view v_sessions as
-select s.id, s.participant_id, s.sport_id, s.started_at, s.ended_at,
-       s.start_photo, s.end_photo, s.memo, s.is_manual, s.status, s.created_at,
-       p.name  as participant_name,
-       sp.name as sport_name,
+--   in_period : 이벤트 기간 내 운동인지
+--   credited  : 랭킹에 반영되는 횟수 (기간 내 + 무효 아님)
+create or replace view v_records as
+select r.id, r.participant_id, r.sport_id, r.day, r.photo, r.memo,
+       r.group_id, r.group_size, r.points, r.created_by, r.status, r.created_at,
+       coalesce(r.group_id, r.id) as item_id,
+       p.name   as participant_name,
+       sp.name  as sport_name,
        sp.emoji as sport_emoji,
-       case when s.ended_at is null then 0
-            else floor(extract(epoch from s.ended_at - s.started_at) / 60)::int end as minutes,
-       (s.started_at >= c.event_start and s.started_at < c.event_end) as in_period,
-       case when s.ended_at is null or s.status <> 'ok'
-              or s.started_at <  c.event_start or s.started_at >= c.event_end then 0
-            when floor(extract(epoch from s.ended_at - s.started_at) / 60) < c.min_session_minutes then 0
-            else least(floor(extract(epoch from s.ended_at - s.started_at) / 60)::int, c.max_session_minutes)
-       end as credited_minutes
-from sessions s
-join participants p on p.id = s.participant_id
-join sports sp      on sp.id = s.sport_id
+       (r.day >= (c.event_start at time zone 'Asia/Seoul')::date
+        and r.day < (c.event_end at time zone 'Asia/Seoul')::date) as in_period,
+       case when r.status = 'ok'
+             and r.day >= (c.event_start at time zone 'Asia/Seoul')::date
+             and r.day <  (c.event_end   at time zone 'Asia/Seoul')::date
+            then r.points else 0 end as credited
+from records r
+join participants p on p.id = r.participant_id
+join sports sp      on sp.id = r.sport_id
 cross join app_config c;
-revoke all on v_sessions from anon, authenticated;
+revoke all on v_records from anon, authenticated;
+
+-- 피드/관리자용: 단체 기록을 한 건으로 묶은 뷰
+create or replace view v_items as
+select v.item_id,
+       min(v.day)                                   as day,
+       min(v.created_at)                            as created_at,
+       (array_agg(v.sport_name  order by (v.participant_id = v.created_by) desc))[1] as sport_name,
+       (array_agg(v.sport_emoji order by (v.participant_id = v.created_by) desc))[1] as sport_emoji,
+       (array_agg(v.photo       order by (v.participant_id = v.created_by) desc))[1] as photo,
+       (array_agg(v.memo        order by (v.participant_id = v.created_by) desc))[1] as memo,
+       max(v.group_size)                            as group_size,
+       max(v.points)                                as points,
+       bool_or(v.in_period)                         as in_period,
+       case when bool_and(v.status = 'void') then 'void' else 'ok' end as status,
+       (array_agg(v.participant_name order by (v.participant_id = v.created_by) desc))[1] as creator_name,
+       array_agg(v.participant_name order by (v.participant_id = v.created_by) desc, v.participant_name) as members
+from v_records v
+group by v.item_id;
+revoke all on v_items from anon, authenticated;
 
 -- 7) 내부 헬퍼 --------------------------------------------------------------
 create or replace function _pid(p_token uuid) returns uuid
@@ -120,6 +149,9 @@ begin
     raise exception '관리자 코드가 올바르지 않아요';
   end if;
 end $$;
+
+create or replace function _today() returns date
+language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
 
 revoke execute on function _pid(uuid), _admin(text) from public, anon, authenticated;
 
@@ -149,15 +181,22 @@ begin
   return json_build_object(
     'me',     (select json_build_object('id', p.id, 'name', p.name) from participants p where p.id = v_pid),
     'config', (select json_build_object('event_start', c.event_start, 'event_end', c.event_end,
-                                        'max_session_minutes', c.max_session_minutes,
-                                        'min_session_minutes', c.min_session_minutes)
+                                        'group_min', c.group_min, 'group_points', c.group_points,
+                                        'today', _today())
                  from app_config c where c.id = 1),
     'sports', (select coalesce(json_agg(json_build_object('id', s.id, 'name', s.name, 'emoji', s.emoji)
                                         order by s.sort, s.id), '[]'::json)
-                 from sports s where s.active),
-    'active', (select row_to_json(v) from v_sessions v
-                where v.participant_id = v_pid and v.ended_at is null and v.status = 'ok' limit 1)
+                 from sports s where s.active)
   );
+end $$;
+
+-- 참가자 이름 목록 (단체 인증 때 함께한 사람 고르기)
+create or replace function list_participants(p_token uuid) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare v_pid uuid := _pid(p_token);
+begin
+  return (select coalesce(json_agg(json_build_object('id', p.id, 'name', p.name) order by p.name), '[]'::json)
+            from participants p where p.id <> v_pid);
 end $$;
 
 -- 종목 추가 (누구나)
@@ -175,150 +214,146 @@ begin
   return json_build_object('id', r.id, 'name', r.name, 'emoji', r.emoji);
 end $$;
 
--- 운동 시작 (시작 시간 = 서버 시간)
-create or replace function start_session(p_token uuid, p_sport_id bigint, p_photo text) returns json
-language plpgsql security definer set search_path = public as $$
-declare v_pid uuid := _pid(p_token); v_id uuid;
-begin
-  if coalesce(p_photo, '') = '' then raise exception '시작 인증 사진이 필요해요'; end if;
-  if not exists (select 1 from sports where id = p_sport_id) then raise exception '종목을 다시 선택해 주세요'; end if;
-  insert into sessions (participant_id, sport_id, started_at, start_photo)
-  values (v_pid, p_sport_id, now(), p_photo)
-  returning id into v_id;
-  return (select row_to_json(v) from v_sessions v where v.id = v_id);
-end $$;
-
--- 운동 종료 (p_ended_at 을 주면 '종료를 깜빡한 경우' 실제 종료 시각으로 보정)
-create or replace function end_session(p_token uuid, p_id uuid, p_photo text, p_ended_at timestamptz default null)
-returns json language plpgsql security definer set search_path = public as $$
-declare v_pid uuid := _pid(p_token); v_s sessions; v_end timestamptz := least(coalesce(p_ended_at, now()), now());
-begin
-  select * into v_s from sessions
-   where id = p_id and participant_id = v_pid and ended_at is null and status = 'ok' for update;
-  if not found then raise exception '진행 중인 운동을 찾을 수 없어요'; end if;
-  if coalesce(p_photo, '') = '' then raise exception '종료 인증 사진이 필요해요'; end if;
-  if v_end <= v_s.started_at then raise exception '종료 시간이 시작 시간보다 빨라요'; end if;
-  update sessions set ended_at = v_end, end_photo = p_photo where id = p_id;
-  return (select row_to_json(v) from v_sessions v where v.id = p_id);
-end $$;
-
--- 진행 중 운동 취소
-create or replace function cancel_session(p_token uuid, p_id uuid) returns void
-language plpgsql security definer set search_path = public as $$
-declare v_pid uuid := _pid(p_token);
-begin
-  delete from sessions where id = p_id and participant_id = v_pid and ended_at is null;
-end $$;
-
--- 직접 입력 (시작/종료 버튼을 깜빡한 경우)
-create or replace function add_manual_session(
-  p_token uuid, p_sport_id bigint, p_started_at timestamptz, p_ended_at timestamptz,
-  p_start_photo text, p_end_photo text, p_memo text default null
+-- 운동 기록 (p_members: 함께한 사람 이름들, 비우면 개인 기록)
+--  나 포함 group_min 명 이상이면 단체 인증 → 참여자 각자 group_points 회
+--  아직 앱에 들어온 적 없는 이름은 참가자로 새로 등록된다 (나중에 그 이름으로 들어오면 기록이 이어짐)
+create or replace function add_record(
+  p_token uuid, p_sport_id bigint, p_day date, p_photo text, p_memo text default null, p_members text[] default '{}'
 ) returns json language plpgsql security definer set search_path = public as $$
-declare v_pid uuid := _pid(p_token); v_id uuid;
+declare
+  v_pid   uuid := _pid(p_token);
+  c       app_config;
+  v_names text[];
+  v_size  int;
+  v_gid   uuid;
+  v_pts   int;
+  v_my    uuid;
+  n       text;
+  v_mid   uuid;
 begin
+  select * into c from app_config where id = 1;
   if not exists (select 1 from sports where id = p_sport_id) then raise exception '종목을 다시 선택해 주세요'; end if;
-  if p_ended_at <= p_started_at then raise exception '종료 시간이 시작 시간보다 빨라요'; end if;
-  if p_ended_at > now() + interval '1 minute' then raise exception '아직 오지 않은 시간은 기록할 수 없어요'; end if;
-  if p_ended_at - p_started_at > interval '12 hours' then raise exception '한 번에 12시간 이상은 기록할 수 없어요'; end if;
-  if coalesce(p_start_photo, '') = '' and coalesce(p_end_photo, '') = '' then
-    raise exception '인증 사진을 1장 이상 올려 주세요';
+  if p_day is null then raise exception '날짜를 선택해 주세요'; end if;
+  if p_day > _today() then raise exception '아직 오지 않은 날은 기록할 수 없어요'; end if;
+  if coalesce(p_photo, '') = '' then raise exception '인증 사진이 필요해요'; end if;
+
+  -- 이름 정리: 공백 제거, 중복·빈값·본인 제외
+  select coalesce(array_agg(distinct x), '{}') into v_names
+    from (select btrim(u) as x from unnest(coalesce(p_members, '{}')) u) t
+   where x <> '' and x <> (select name from participants where id = v_pid);
+  if exists (select 1 from unnest(v_names) x where char_length(x) > 20) then
+    raise exception '이름은 20자 이하로 입력해 주세요';
   end if;
-  insert into sessions (participant_id, sport_id, started_at, ended_at, start_photo, end_photo, memo, is_manual)
-  values (v_pid, p_sport_id, p_started_at, p_ended_at,
-          nullif(p_start_photo, ''), nullif(p_end_photo, ''), nullif(btrim(coalesce(p_memo, '')), ''), true)
-  returning id into v_id;
-  return (select row_to_json(v) from v_sessions v where v.id = v_id);
+  v_size := cardinality(v_names) + 1;
+  if v_size > 1 and v_size < c.group_min then
+    raise exception '단체 인증은 나 포함 %명 이상부터예요', c.group_min;
+  end if;
+  if v_size > 50 then raise exception '한 번에 50명까지만 기록할 수 있어요'; end if;
+
+  v_gid := case when v_size > 1 then gen_random_uuid() end;
+  v_pts := case when v_size > 1 then c.group_points else 1 end;
+
+  insert into records (participant_id, sport_id, day, photo, memo, group_id, group_size, points, created_by)
+  values (v_pid, p_sport_id, p_day, p_photo, nullif(btrim(coalesce(p_memo, '')), ''), v_gid, v_size, v_pts, v_pid)
+  returning id into v_my;
+
+  foreach n in array v_names loop
+    insert into participants (name) values (n) on conflict (name) do nothing;
+    select id into v_mid from participants where name = n;
+    insert into records (participant_id, sport_id, day, photo, memo, group_id, group_size, points, created_by)
+    values (v_mid, p_sport_id, p_day, p_photo, nullif(btrim(coalesce(p_memo, '')), ''), v_gid, v_size, v_pts, v_pid);
+  end loop;
+
+  return (select row_to_json(v) from v_records v where v.id = v_my);
 end $$;
 
--- 내 기록 삭제
-create or replace function delete_session(p_token uuid, p_id uuid) returns void
+-- 기록 삭제: 올린 사람이 단체 기록을 지우면 전원 기록이 함께 삭제, 함께한 사람은 본인 것만 삭제
+create or replace function delete_record(p_token uuid, p_id uuid) returns void
 language plpgsql security definer set search_path = public as $$
-declare v_pid uuid := _pid(p_token);
+declare v_pid uuid := _pid(p_token); r records;
 begin
-  delete from sessions where id = p_id and participant_id = v_pid;
+  select * into r from records where id = p_id and participant_id = v_pid;
+  if not found then return; end if;
+  if r.group_id is not null and r.created_by = v_pid then
+    delete from records where group_id = r.group_id;
+  else
+    delete from records where id = p_id;
+  end if;
 end $$;
 
--- 내 기록 전체
-create or replace function my_sessions(p_token uuid) returns json
+-- 내 기록 전체 (단체 기록은 함께한 사람 이름 포함)
+create or replace function my_records(p_token uuid) returns json
 language plpgsql stable security definer set search_path = public as $$
 declare v_pid uuid := _pid(p_token);
 begin
-  return (select coalesce(json_agg(row_to_json(v) order by v.started_at desc), '[]'::json)
-            from v_sessions v where v.participant_id = v_pid);
+  return (select coalesce(json_agg(x order by x.day desc, x.created_at desc), '[]'::json)
+            from (select v.*, (v.created_by = v_pid) as mine,
+                         case when v.group_id is null then null
+                              else (select array_agg(o.participant_name order by o.participant_name)
+                                      from v_records o where o.group_id = v.group_id and o.participant_id <> v_pid) end as members
+                    from v_records v where v.participant_id = v_pid) x);
 end $$;
 
--- 랭킹 (p_scope: 'all' | 'week')  — 인정 시간 합계 기준
+-- 랭킹 (p_scope: 'all' | 'week')  — 인정 횟수 합계 기준
 create or replace function leaderboard(p_token uuid, p_scope text default 'all') returns json
 language plpgsql stable security definer set search_path = public as $$
 declare
   v_pid  uuid := _pid(p_token);
-  v_from timestamptz := case when p_scope = 'week'
-                             then date_trunc('week', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul'
-                             else '-infinity'::timestamptz end;
+  v_from date := case when p_scope = 'week' then date_trunc('week', _today())::date else '-infinity'::date end;
 begin
   return (
-    select coalesce(json_agg(t order by t.rank, t.sessions desc, t.name), '[]'::json)
+    select coalesce(json_agg(t order by t.rank, t.records desc, t.name), '[]'::json)
     from (
       select p.id, p.name,
-             coalesce(sum(v.credited_minutes), 0)::int                              as total_minutes,
-             count(v.id)::int                                                       as sessions,
-             count(distinct (v.started_at at time zone 'Asia/Seoul')::date)::int    as days,
-             (array_agg(v.sport_emoji order by v.started_at desc))[1]               as last_emoji,
-             rank() over (order by coalesce(sum(v.credited_minutes), 0) desc)::int  as rank
+             coalesce(sum(v.credited), 0)::int                                  as total,
+             count(v.id)::int                                                   as records,
+             count(v.group_id)::int                                             as groups,
+             count(distinct v.day)::int                                         as days,
+             (array_agg(v.sport_emoji order by v.day desc, v.created_at desc))[1] as last_emoji,
+             rank() over (order by coalesce(sum(v.credited), 0) desc)::int      as rank
       from participants p
-      left join v_sessions v
-        on v.participant_id = p.id and v.credited_minutes > 0 and v.started_at >= v_from
+      left join v_records v
+        on v.participant_id = p.id and v.credited > 0 and v.day >= v_from
       group by p.id, p.name
     ) t
   );
 end $$;
 
--- 피드 (최근 완료 기록 + 지금 운동 중인 사람)
+-- 피드 (최근 기록, 단체 기록은 한 건으로)
 create or replace function feed(p_token uuid, p_limit int default 40) returns json
 language plpgsql stable security definer set search_path = public as $$
 declare v_pid uuid := _pid(p_token);
 begin
-  return json_build_object(
-    'items', (select coalesce(json_agg(row_to_json(x) order by x.ended_at desc), '[]'::json)
-                from (select v.* from v_sessions v
-                       where v.ended_at is not null and v.status = 'ok'
-                       order by v.ended_at desc limit least(greatest(p_limit, 1), 100)) x),
-    'live',  (select coalesce(json_agg(json_build_object('name', v.participant_name, 'sport_emoji', v.sport_emoji,
-                                                         'sport_name', v.sport_name, 'started_at', v.started_at)
-                                       order by v.started_at), '[]'::json)
-                from v_sessions v where v.ended_at is null and v.status = 'ok')
-  );
+  return (select coalesce(json_agg(row_to_json(x) order by x.created_at desc), '[]'::json)
+            from (select i.* from v_items i where i.status = 'ok'
+                   order by i.created_at desc limit least(greatest(p_limit, 1), 100)) x);
 end $$;
 
--- 관리자: 전체 기록 조회
-create or replace function admin_sessions(p_admin text, p_limit int default 300) returns json
+-- 관리자: 전체 기록 조회 (단체 기록은 한 건으로)
+create or replace function admin_records(p_admin text, p_limit int default 300) returns json
 language plpgsql stable security definer set search_path = public as $$
 begin
   perform _admin(p_admin);
-  return (select coalesce(json_agg(row_to_json(x) order by x.started_at desc), '[]'::json)
-            from (select v.* from v_sessions v order by v.started_at desc limit least(p_limit, 1000)) x);
+  return (select coalesce(json_agg(row_to_json(x) order by x.created_at desc), '[]'::json)
+            from (select i.* from v_items i order by i.created_at desc limit least(p_limit, 1000)) x);
 end $$;
 
--- 관리자: 기록 무효/복구
+-- 관리자: 기록 무효/복구 (단체 기록은 전원 함께)
 create or replace function admin_set_status(p_admin text, p_id uuid, p_status text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   perform _admin(p_admin);
-  update sessions set status = p_status where id = p_id;
+  update records set status = p_status where id = p_id or group_id = p_id;
 end $$;
 
 grant execute on function
-  join_event(text, text), get_bootstrap(uuid), add_sport(uuid, text, text),
-  start_session(uuid, bigint, text), end_session(uuid, uuid, text, timestamptz),
-  cancel_session(uuid, uuid),
-  add_manual_session(uuid, bigint, timestamptz, timestamptz, text, text, text),
-  delete_session(uuid, uuid), my_sessions(uuid), leaderboard(uuid, text), feed(uuid, int),
-  admin_sessions(text, int), admin_set_status(text, uuid, text)
+  join_event(text, text), get_bootstrap(uuid), list_participants(uuid), add_sport(uuid, text, text),
+  add_record(uuid, bigint, date, text, text, text[]), delete_record(uuid, uuid), my_records(uuid),
+  leaderboard(uuid, text), feed(uuid, int), admin_records(text, int), admin_set_status(text, uuid, text)
 to anon, authenticated;
 
 -- =====================================================================
---  ✅ 실행 후 꼭 바꾸세요
+--  ✅ 처음 실행했다면 꼭 바꾸세요
 --  update app_config set invite_code = '우리만아는코드', admin_code = '운영진비밀코드';
 --
 --  📌 테스트 기간(이벤트 시작 전)에 랭킹을 보고 싶다면 잠시 시작일을 당겼다가 되돌리세요

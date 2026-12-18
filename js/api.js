@@ -15,11 +15,9 @@ function authError() {
 
 function toError(e) {
   if (e?.code === '28000' || e?.message === 'AUTH') return authError();
-  if (e?.code === '23P01') return new Error('이미 기록된 운동 시간과 겹쳐요. 시간을 확인해 주세요.');
-  if (e?.code === '23505') {
-    return new Error(String(e.message).includes('one_active') ? '이미 진행 중인 운동이 있어요.' : '이미 같은 항목이 있어요.');
-  }
+  if (e?.code === '23505') return new Error('이미 같은 항목이 있어요.');
   if (e?.code === '22P02') return authError();
+  if (e?.code === 'PGRST202') return new Error('서버 설정이 아직 새 버전이 아니에요. 운영진에게 알려주세요.');
   return new Error(e?.message || String(e));
 }
 
@@ -39,21 +37,16 @@ async function supabaseApi() {
   return {
     join: (code, name) => rpc('join_event', { p_code: code, p_name: name }),
     bootstrap: (t) => rpc('get_bootstrap', { p_token: t }),
+    people: (t) => rpc('list_participants', { p_token: t }),
     addSport: (t, name, emoji) => rpc('add_sport', { p_token: t, p_name: name, p_emoji: emoji }),
-    startSession: (t, sportId, photo) => rpc('start_session', { p_token: t, p_sport_id: sportId, p_photo: photo }),
-    endSession: (t, id, photo, endedAt) =>
-      rpc('end_session', { p_token: t, p_id: id, p_photo: photo, p_ended_at: endedAt || null }),
-    cancelSession: (t, id) => rpc('cancel_session', { p_token: t, p_id: id }),
-    addManual: (t, m) =>
-      rpc('add_manual_session', {
-        p_token: t, p_sport_id: m.sportId, p_started_at: m.start, p_ended_at: m.end,
-        p_start_photo: m.startPhoto || '', p_end_photo: m.endPhoto || '', p_memo: m.memo || '',
-      }),
-    deleteSession: (t, id) => rpc('delete_session', { p_token: t, p_id: id }),
-    mySessions: (t) => rpc('my_sessions', { p_token: t }),
+    addRecord: (t, r) => rpc('add_record', {
+      p_token: t, p_sport_id: r.sportId, p_day: r.day, p_photo: r.photo, p_memo: r.memo || '', p_members: r.members || [],
+    }),
+    deleteRecord: (t, id) => rpc('delete_record', { p_token: t, p_id: id }),
+    myRecords: (t) => rpc('my_records', { p_token: t }),
     leaderboard: (t, scope) => rpc('leaderboard', { p_token: t, p_scope: scope }),
     feed: (t, limit = 40) => rpc('feed', { p_token: t, p_limit: limit }),
-    adminSessions: (code) => rpc('admin_sessions', { p_admin: code }),
+    adminRecords: (code) => rpc('admin_records', { p_admin: code }),
     adminSetStatus: (code, id, status) => rpc('admin_set_status', { p_admin: code, p_id: id, p_status: status }),
 
     async uploadPhoto(dataUrl, meta) {
@@ -76,13 +69,15 @@ async function supabaseApi() {
 /*  데모 모드 (localStorage)                                            */
 /* ------------------------------------------------------------------ */
 function demoApi() {
-  const KEY = 'wc_demo_v1';
+  const KEY = 'wc_demo_v2';
   const DAY = 86400000;
   const wait = (ms = 120) => new Promise((r) => setTimeout(r, ms));
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-  const ymd = (d) => { d = new Date(d); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => { d = new Date(d); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 
+  localStorage.removeItem('wc_demo_v1');
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; }
   if (!db) db = seed();
@@ -100,32 +95,25 @@ function demoApi() {
     ].map(([name, emoji], i) => ({ id: i + 1, name, emoji, active: true }));
     const names = ['김도윤', '이서연', '박지호', '최하은', '정민재', '강예린', '조현우', '윤하준'];
     const participants = names.map((name) => ({ id: uid(), name, token: uid() }));
-    // 결정적 난수 — 새로고침해도 같은 데모 데이터
     let x = 7;
     const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647);
-    const sessions = [];
+    const records = [];
+    const add = (p, sp, day, extra = {}) => records.push({
+      id: uid(), participant_id: p.id, sport_id: sp, day, photo: `demo:${sports[sp - 1].emoji}:${records.length % 6}`,
+      memo: null, group_id: null, group_size: 1, points: 1, created_by: p.id, status: 'ok',
+      created_at: new Date(new Date(day).getTime() + 20 * 3600000).toISOString(), ...extra,
+    });
     participants.forEach((p, pi) => {
       const fav = [1, 2, 3, 1, 4, 2, 5, 3][pi];
       for (let d = 18; d >= 1; d--) {
-        if (rnd() > 0.62 - pi * 0.03) continue;
-        const sp = rnd() > 0.7 ? 1 + Math.floor(rnd() * 6) : fav;
-        const start = new Date(today.getTime() - d * DAY + (rnd() > 0.5 ? 19 : 7) * 3600000 + Math.floor(rnd() * 4) * 900000);
-        const mins = 30 + Math.floor(rnd() * 8) * 15;
-        const emoji = sports[sp - 1].emoji;
-        sessions.push({
-          id: uid(), participant_id: p.id, sport_id: sp,
-          started_at: start.toISOString(), ended_at: new Date(start.getTime() + mins * 60000).toISOString(),
-          start_photo: `demo:${emoji}:${pi}`, end_photo: `demo:${emoji}:${pi + 3}`,
-          memo: null, is_manual: false, status: 'ok', created_at: start.toISOString(),
-        });
+        if (rnd() > 0.55 - pi * 0.03) continue;
+        add(p, rnd() > 0.7 ? 1 + Math.floor(rnd() * 6) : fav, ymd(today.getTime() - d * DAY));
       }
     });
-    // 지금 운동 중인 사람 1명
-    sessions.push({
-      id: uid(), participant_id: participants[1].id, sport_id: 2,
-      started_at: new Date(Date.now() - 23 * 60000).toISOString(), ended_at: null,
-      start_photo: 'demo:🏋️:1', end_photo: null, memo: null, is_manual: false, status: 'ok',
-      created_at: new Date().toISOString(),
+    // 단체 농구 2번
+    [[3, [0, 2, 3, 5, 6]], [10, [1, 2, 4, 7]]].forEach(([d, idx]) => {
+      const gid = uid(), day = ymd(today.getTime() - d * DAY);
+      idx.forEach((i) => add(participants[i], 1, day, { group_id: gid, group_size: idx.length, points: 3, created_by: participants[idx[0]].id, memo: '동호회 정기 농구' }));
     });
     return {
       config: {
@@ -133,9 +121,9 @@ function demoApi() {
         // 데모는 '지금'이 이벤트 기간이 되도록 설정
         event_start: new Date(today.getTime() - 20 * DAY).toISOString(),
         event_end: new Date(today.getTime() + 40 * DAY).toISOString(),
-        max_session_minutes: 300, min_session_minutes: 10,
+        group_min: 4, group_points: 3,
       },
-      sports, participants, sessions, photos: {},
+      sports, participants, records, photos: {},
     };
   }
 
@@ -144,37 +132,40 @@ function demoApi() {
     if (!p) throw authError();
     return p;
   }
+  const today = () => ymd(new Date());
+  const inPeriod = (day) => day >= ymd(db.config.event_start) && day < ymd(db.config.event_end);
 
-  function decorate(s) {
-    const c = db.config;
-    const sp = db.sports.find((x) => x.id === s.sport_id) || {};
-    const p = db.participants.find((x) => x.id === s.participant_id) || {};
-    const st = new Date(s.started_at);
-    const minutes = s.ended_at ? Math.floor((new Date(s.ended_at) - st) / 60000) : 0;
-    const in_period = st >= new Date(c.event_start) && st < new Date(c.event_end);
-    let credited = 0;
-    if (s.ended_at && s.status === 'ok' && in_period && minutes >= c.min_session_minutes) {
-      credited = Math.min(minutes, c.max_session_minutes);
-    }
+  function decorate(r) {
+    const sp = db.sports.find((x) => x.id === r.sport_id) || {};
+    const p = db.participants.find((x) => x.id === r.participant_id) || {};
+    const in_period = inPeriod(r.day);
     return {
-      ...s, participant_name: p.name, sport_name: sp.name, sport_emoji: sp.emoji,
-      minutes, in_period, credited_minutes: credited,
+      ...r, item_id: r.group_id || r.id, participant_name: p.name, sport_name: sp.name, sport_emoji: sp.emoji,
+      in_period, credited: r.status === 'ok' && in_period ? r.points : 0,
     };
   }
-
-  function assertNoOverlap(pid, start, end, exceptId) {
-    const hit = db.sessions.some((s) =>
-      s.participant_id === pid && s.status === 'ok' && s.id !== exceptId &&
-      new Date(s.started_at) < end && (s.ended_at ? new Date(s.ended_at) : Infinity) > start);
-    if (hit) throw new Error('이미 기록된 운동 시간과 겹쳐요. 시간을 확인해 주세요.');
+  function items() {
+    const map = new Map();
+    db.records.map(decorate).forEach((v) => {
+      const it = map.get(v.item_id) || [];
+      it.push(v); map.set(v.item_id, it);
+    });
+    return [...map.values()].map((list) => {
+      list.sort((a, b) => (b.participant_id === b.created_by) - (a.participant_id === a.created_by) || a.participant_name.localeCompare(b.participant_name));
+      const f = list[0];
+      return {
+        item_id: f.item_id, day: f.day, created_at: f.created_at, sport_name: f.sport_name, sport_emoji: f.sport_emoji,
+        photo: f.photo, memo: f.memo, group_size: f.group_size, points: f.points, in_period: f.in_period,
+        status: list.every((x) => x.status === 'void') ? 'void' : 'ok', creator_name: f.participant_name,
+        members: list.map((x) => x.participant_name),
+      };
+    }).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   }
-
   function weekStart() {
     const d = new Date(); d.setHours(0, 0, 0, 0);
     d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-    return d;
+    return ymd(d);
   }
-
   function admin(code) {
     if (code !== db.config.admin_code) throw new Error('관리자 코드가 올바르지 않아요');
   }
@@ -193,12 +184,15 @@ function demoApi() {
       await wait();
       const p = me(t);
       const { invite_code, admin_code, ...config } = db.config;
-      const active = db.sessions.find((s) => s.participant_id === p.id && !s.ended_at && s.status === 'ok');
       return {
-        me: { id: p.id, name: p.name }, config,
+        me: { id: p.id, name: p.name }, config: { ...config, today: today() },
         sports: db.sports.filter((s) => s.active).map(({ id, name, emoji }) => ({ id, name, emoji })),
-        active: active ? decorate(active) : null,
       };
+    },
+    async people(t) {
+      await wait();
+      const p = me(t);
+      return db.participants.filter((x) => x.id !== p.id).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
     },
     async addSport(t, name, emoji) {
       await wait();
@@ -211,112 +205,89 @@ function demoApi() {
       save();
       return { id: s.id, name: s.name, emoji: s.emoji };
     },
-    async startSession(t, sportId, photo) {
+    async addRecord(t, r) {
       await wait();
       const p = me(t);
-      if (!photo) throw new Error('시작 인증 사진이 필요해요');
-      if (db.sessions.some((s) => s.participant_id === p.id && !s.ended_at && s.status === 'ok')) throw new Error('이미 진행 중인 운동이 있어요.');
-      const now = new Date();
-      assertNoOverlap(p.id, now, Infinity);
-      const s = { id: uid(), participant_id: p.id, sport_id: sportId, started_at: now.toISOString(), ended_at: null,
-        start_photo: photo, end_photo: null, memo: null, is_manual: false, status: 'ok', created_at: now.toISOString() };
-      db.sessions.push(s); save();
-      return decorate(s);
+      const c = db.config;
+      if (!db.sports.some((s) => s.id === r.sportId)) throw new Error('종목을 다시 선택해 주세요');
+      if (!r.day) throw new Error('날짜를 선택해 주세요');
+      if (r.day > today()) throw new Error('아직 오지 않은 날은 기록할 수 없어요');
+      if (!r.photo) throw new Error('인증 사진이 필요해요');
+      const names = [...new Set((r.members || []).map((n) => String(n).trim()).filter((n) => n && n !== p.name))];
+      if (names.some((n) => n.length > 20)) throw new Error('이름은 20자 이하로 입력해 주세요');
+      const size = names.length + 1;
+      if (size > 1 && size < c.group_min) throw new Error(`단체 인증은 나 포함 ${c.group_min}명 이상부터예요`);
+      const gid = size > 1 ? uid() : null, pts = size > 1 ? c.group_points : 1;
+      const now = new Date().toISOString();
+      const mk = (pid) => ({ id: uid(), participant_id: pid, sport_id: r.sportId, day: r.day, photo: r.photo, memo: r.memo || null,
+        group_id: gid, group_size: size, points: pts, created_by: p.id, status: 'ok', created_at: now });
+      const mine = mk(p.id);
+      db.records.push(mine);
+      names.forEach((n) => {
+        let m = db.participants.find((x) => x.name === n);
+        if (!m) { m = { id: uid(), name: n, token: uid() }; db.participants.push(m); }
+        db.records.push(mk(m.id));
+      });
+      save();
+      return decorate(mine);
     },
-    async endSession(t, id, photo, endedAt) {
+    async deleteRecord(t, id) {
       await wait();
       const p = me(t);
-      const s = db.sessions.find((s) => s.id === id && s.participant_id === p.id && !s.ended_at && s.status === 'ok');
-      if (!s) throw new Error('진행 중인 운동을 찾을 수 없어요');
-      if (!photo) throw new Error('종료 인증 사진이 필요해요');
-      const end = new Date(Math.min(endedAt ? new Date(endedAt).getTime() : Date.now(), Date.now()));
-      if (end <= new Date(s.started_at)) throw new Error('종료 시간이 시작 시간보다 빨라요');
-      s.ended_at = end.toISOString(); s.end_photo = photo; save();
-      return decorate(s);
-    },
-    async cancelSession(t, id) {
-      await wait();
-      const p = me(t);
-      db.sessions = db.sessions.filter((s) => !(s.id === id && s.participant_id === p.id && !s.ended_at));
+      const r = db.records.find((x) => x.id === id && x.participant_id === p.id);
+      if (!r) return;
+      const gone = r.group_id && r.created_by === p.id ? db.records.filter((x) => x.group_id === r.group_id) : [r];
+      if (!db.records.some((x) => !gone.includes(x) && x.photo === r.photo) && db.photos[r.photo]) delete db.photos[r.photo];
+      db.records = db.records.filter((x) => !gone.includes(x));
       save();
     },
-    async addManual(t, m) {
+    async myRecords(t) {
       await wait();
       const p = me(t);
-      const start = new Date(m.start), end = new Date(m.end);
-      if (end <= start) throw new Error('종료 시간이 시작 시간보다 빨라요');
-      if (end > new Date(Date.now() + 60000)) throw new Error('아직 오지 않은 시간은 기록할 수 없어요');
-      if (end - start > 12 * 3600000) throw new Error('한 번에 12시간 이상은 기록할 수 없어요');
-      if (!m.startPhoto && !m.endPhoto) throw new Error('인증 사진을 1장 이상 올려 주세요');
-      assertNoOverlap(p.id, start, end);
-      const s = { id: uid(), participant_id: p.id, sport_id: m.sportId, started_at: start.toISOString(), ended_at: end.toISOString(),
-        start_photo: m.startPhoto || null, end_photo: m.endPhoto || null, memo: m.memo || null, is_manual: true, status: 'ok',
-        created_at: new Date().toISOString() };
-      db.sessions.push(s); save();
-      return decorate(s);
-    },
-    async deleteSession(t, id) {
-      await wait();
-      const p = me(t);
-      const s = db.sessions.find((s) => s.id === id && s.participant_id === p.id);
-      if (s) {
-        [s.start_photo, s.end_photo].forEach((ph) => { if (ph && db.photos[ph]) delete db.photos[ph]; });
-        db.sessions = db.sessions.filter((x) => x !== s);
-        save();
-      }
-    },
-    async mySessions(t) {
-      await wait();
-      const p = me(t);
-      return clone(db.sessions.filter((s) => s.participant_id === p.id).map(decorate)
-        .sort((a, b) => new Date(b.started_at) - new Date(a.started_at)));
+      return clone(db.records.filter((r) => r.participant_id === p.id).map(decorate)
+        .map((v) => ({
+          ...v, mine: v.created_by === p.id,
+          members: v.group_id ? db.records.filter((o) => o.group_id === v.group_id && o.participant_id !== p.id)
+            .map((o) => decorate(o).participant_name).sort() : null,
+        }))
+        .sort((a, b) => b.day.localeCompare(a.day) || new Date(b.created_at) - new Date(a.created_at)));
     },
     async leaderboard(t, scope = 'all') {
       await wait();
       me(t);
-      const from = scope === 'week' ? weekStart() : new Date(0);
+      const from = scope === 'week' ? weekStart() : '';
       const rows = db.participants.map((p) => {
-        const ss = db.sessions.filter((s) => s.participant_id === p.id).map(decorate)
-          .filter((s) => s.credited_minutes > 0 && new Date(s.started_at) >= from)
-          .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+        const rs = db.records.filter((r) => r.participant_id === p.id).map(decorate)
+          .filter((r) => r.credited > 0 && r.day >= from)
+          .sort((a, b) => b.day.localeCompare(a.day));
         return {
           id: p.id, name: p.name,
-          total_minutes: ss.reduce((a, s) => a + s.credited_minutes, 0),
-          sessions: ss.length,
-          days: new Set(ss.map((s) => ymd(s.started_at))).size,
-          last_emoji: ss[0]?.sport_emoji || null,
+          total: rs.reduce((a, r) => a + r.credited, 0),
+          records: rs.length,
+          groups: rs.filter((r) => r.group_id).length,
+          days: new Set(rs.map((r) => r.day)).size,
+          last_emoji: rs[0]?.sport_emoji || null,
         };
       });
-      rows.sort((a, b) => b.total_minutes - a.total_minutes || b.sessions - a.sessions || a.name.localeCompare(b.name));
-      rows.forEach((r, i) => { r.rank = i && r.total_minutes === rows[i - 1].total_minutes ? rows[i - 1].rank : i + 1; });
+      rows.sort((a, b) => b.total - a.total || b.records - a.records || a.name.localeCompare(b.name));
+      rows.forEach((r, i) => { r.rank = i && r.total === rows[i - 1].total ? rows[i - 1].rank : i + 1; });
       return rows;
     },
     async feed(t, limit = 40) {
       await wait();
       me(t);
-      const all = db.sessions.map(decorate);
-      return clone({
-        items: all.filter((s) => s.ended_at && s.status === 'ok')
-          .sort((a, b) => new Date(b.ended_at) - new Date(a.ended_at)).slice(0, limit),
-        live: all.filter((s) => !s.ended_at && s.status === 'ok')
-          .map((s) => ({ name: s.participant_name, sport_emoji: s.sport_emoji, sport_name: s.sport_name, started_at: s.started_at })),
-      });
+      return clone(items().filter((i) => i.status === 'ok').slice(0, limit));
     },
-    async adminSessions(code) {
+    async adminRecords(code) {
       await wait();
       admin(code);
-      return clone(db.sessions.map(decorate).sort((a, b) => new Date(b.started_at) - new Date(a.started_at)).slice(0, 300));
+      return clone(items().slice(0, 300));
     },
     async adminSetStatus(code, id, status) {
       await wait();
       admin(code);
-      const s = db.sessions.find((s) => s.id === id);
-      if (!s) return;
-      if (status === 'ok') {
-        try { assertNoOverlap(s.participant_id, new Date(s.started_at), s.ended_at ? new Date(s.ended_at) : Infinity, s.id); }
-        catch (e) { throw e; }
-      }
-      s.status = status; save();
+      db.records.forEach((r) => { if (r.id === id || r.group_id === id) r.status = status; });
+      save();
     },
     async uploadPhoto(dataUrl) {
       await wait(300);

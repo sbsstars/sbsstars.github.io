@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js';
+import { getApi, isDemo } from './api.js?v=3';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -10,31 +10,16 @@ const pad = (n) => String(n).padStart(2, '0');
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 const DAY = 86400000;
 const ymd = (d) => { d = new Date(d); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const hm = (d) => { d = new Date(d); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const mdw = (d) => { d = new Date(d); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
-const dot = (d) => { d = new Date(d); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`; };
-const stamp = (d = new Date()) => `${dot(d)} ${hm(d)}`;
+const parseDay = (k) => { const [y, m, d] = String(k).split('-').map(Number); return new Date(y, m - 1, d); };
+const mdw = (d) => { d = typeof d === 'string' ? parseDay(d) : new Date(d); return `${d.getMonth() + 1}월 ${d.getDate()}일 (${WD[d.getDay()]})`; };
+const dot = (d) => { d = typeof d === 'string' ? parseDay(d) : new Date(d); return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`; };
 const startOfDay = (d) => { d = new Date(d); d.setHours(0, 0, 0, 0); return d; };
-const fmtDur = (min) => {
-  min = Math.max(0, Math.round(min || 0));
-  const h = Math.floor(min / 60), m = min % 60;
-  return h ? (m ? `${h}시간 ${m}분` : `${h}시간`) : `${m}분`;
-};
-const durHtml = (min) => {
-  min = Math.max(0, Math.round(min || 0));
-  const h = Math.floor(min / 60), m = min % 60;
-  return h ? `${h}<i>시간</i>${m ? `${m}<i>분</i>` : ''}` : `${m}<i>분</i>`;
-};
-const clock = (ms) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
-};
+const todayKey = () => ymd(new Date());
 const timeAgo = (d) => {
   const s = (Date.now() - new Date(d)) / 1000;
   if (s < 60) return '방금 전';
   if (s < 3600) return `${Math.floor(s / 60)}분 전`;
   if (s < DAY / 1000) return `${Math.floor(s / 3600)}시간 전`;
-  if (s < 7 * DAY / 1000) return `${Math.floor(s / (DAY / 1000))}일 전`;
   return mdw(d);
 };
 const PALETTE = ['#F26B1D', '#2B4C7E', '#2F9E6F', '#8E5CD9', '#D99A00', '#D9486B', '#1F8FA8'];
@@ -49,6 +34,8 @@ const ICON = {
 };
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+/** 이름 목록을 '김철수, 이영희 외 2명' 처럼 */
+const nameList = (names, max = 3) => names.length <= max ? names.join(', ') : `${names.slice(0, max).join(', ')} 외 ${names.length - max}명`;
 
 /* ================================================================== */
 /*  상태                                                               */
@@ -57,17 +44,19 @@ let api;
 const S = {
   token: localStorage.getItem('wc_token'),
   code: localStorage.getItem('wc_code'),
-  me: null, config: null, sports: [], active: null,
+  me: null, config: null, sports: [],
   tab: 'home',
   selSport: Number(localStorage.getItem('wc_sport')) || null,
   mine: null,
   board: { all: null, week: null }, scope: 'all',
   feed: null,
+  people: null,
   cal: (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(),
   day: ymd(new Date()),
   // 홈 '운동 기록하기' 입력값 (다시 그려져도 유지)
-  form: { date: ymd(new Date()), dur: Number(localStorage.getItem('wc_dur')) || 60, start: null, file: null, preview: null, memo: '' },
+  form: { date: ymd(new Date()), group: false, members: [], file: null, preview: null, memo: '' },
 };
+const G = () => ({ min: S.config?.group_min || 4, pts: S.config?.group_points || 3 });
 
 /* ================================================================== */
 /*  공통 UI: 토스트, 시트, 라이트박스                                     */
@@ -179,15 +168,14 @@ function handleErr(e) {
 }
 
 /* ================================================================== */
-/*  사진: 촬영 → 리사이즈 + 워터마크                                      */
+/*  사진: 선택 → 리사이즈 + 워터마크                                      */
 /* ================================================================== */
-// 반드시 클릭 핸들러 안에서 동기적으로 호출해야 iOS에서 카메라가 열린다
-function pickPhoto(capture = true) {
+// 반드시 클릭 핸들러 안에서 동기적으로 호출해야 iOS에서 카메라/앨범이 열린다
+function pickPhoto() {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    if (capture) input.setAttribute('capture', 'environment');
     input.style.display = 'none';
     document.body.appendChild(input);
     input.addEventListener('change', () => { resolve(input.files?.[0] || null); input.remove(); });
@@ -207,7 +195,7 @@ async function processPhoto(file, label) {
     cv.width = w; cv.height = h;
     const ctx = cv.getContext('2d');
     ctx.drawImage(img, 0, 0, w, h);
-    // 워터마크: 이름 · 종목 · 시각 (사진 재사용 방지)
+    // 워터마크: 이름 · 종목 · 날짜 (사진 재사용 방지)
     const fs = Math.max(13, Math.round(Math.min(w, h) * 0.042));
     const bh = fs * 3.4;
     const g = ctx.createLinearGradient(0, h - bh, 0, h);
@@ -230,79 +218,58 @@ async function processPhoto(file, label) {
   }
 }
 
-/** 사진 확인 시트 — 다시 찍기 / 확정 */
-async function photoConfirm({ file, label, title, desc = '', extra = '', confirmText, capture = true, submit }) {
-  let dataUrl;
-  try { dataUrl = await processPhoto(file, label); } catch (e) { return handleErr(e); }
-  const sh = openSheet(`
-    <h3>${title}</h3>${desc ? `<p class="muted">${desc}</p>` : ''}
-    <div class="photo-preview"><img src="${dataUrl}" alt=""></div>
-    ${extra}
-    <div class="row"><button class="btn ghost" data-retake>다시 찍기</button><button class="btn primary" data-ok>${confirmText}</button></div>`);
-  sh.querySelector('[data-retake]').onclick = () => {
-    pickPhoto(capture).then(async (f) => {
-      if (!f) return;
-      try { dataUrl = await processPhoto(f, label); sh.querySelector('.photo-preview img').src = dataUrl; } catch (e) { handleErr(e); }
-    });
-  };
-  sh.querySelector('[data-ok]').onclick = async (e) => {
-    const btn = e.currentTarget;
-    busy(btn, true);
-    try { await submit(dataUrl, sh); }
-    catch (err) { handleErr(err); busy(btn, false); }
-  };
-}
-
 const uploadMeta = (kind) => ({ code: S.code, name: S.me.name, kind });
 
 /* ================================================================== */
 /*  계산                                                               */
 /* ================================================================== */
-const inEvent = (d = new Date()) => S.config && d >= new Date(S.config.event_start) && d < new Date(S.config.event_end);
+const evStart = () => ymd(S.config.event_start);
+const evEnd = () => ymd(S.config.event_end); // 미포함
+const inEvent = (day = todayKey()) => !!S.config && day >= evStart() && day < evEnd();
 const eventPhase = () => {
-  const now = new Date();
-  if (now < new Date(S.config.event_start)) return 'before';
-  if (now >= new Date(S.config.event_end)) return 'after';
+  const t = todayKey();
+  if (t < evStart()) return 'before';
+  if (t >= evEnd()) return 'after';
   return 'during';
 };
 function ddayChip() {
-  const c = S.config;
   const ph = eventPhase();
-  if (ph === 'before') return `<span class="dday">이벤트 시작 <b>D-${Math.ceil((startOfDay(c.event_start) - startOfDay(new Date())) / DAY)}</b></span>`;
+  const days = (a, b) => Math.round((parseDay(a) - parseDay(b)) / DAY);
+  if (ph === 'before') return `<span class="dday">이벤트 시작 <b>D-${days(evStart(), todayKey())}</b></span>`;
   if (ph === 'during') {
-    const lastDay = new Date(new Date(c.event_end).getTime() - 1);
-    const left = Math.round((startOfDay(lastDay) - startOfDay(new Date())) / DAY);
+    const left = days(evEnd(), todayKey()) - 1;
     return `<span class="dday">종료까지 <b>${left === 0 ? 'D-DAY' : `D-${left}`}</b></span>`;
   }
   return '<span class="dday">이벤트 종료 · <b>3월 시상</b></span>';
 }
 function myStats() {
-  const list = (S.mine || []).filter((s) => s.ended_at && s.status === 'ok');
-  const credited = list.filter((s) => s.credited_minutes > 0);
+  const ok = (S.mine || []).filter((r) => r.credited > 0);
   return {
-    total: credited.reduce((a, s) => a + s.credited_minutes, 0),
-    count: credited.length,
+    total: ok.reduce((a, r) => a + r.credited, 0),
+    records: ok.length,
+    groups: ok.filter((r) => r.group_id).length,
     rank: S.board.all?.find((r) => r.id === S.me.id),
     participants: S.board.all?.length || 0,
   };
 }
+/** 날짜별: 기록 목록과 횟수(무효 제외, 연습 포함) */
 function byDay() {
   const map = {};
-  (S.mine || []).forEach((s) => {
-    const k = ymd(s.started_at);
-    (map[k] ||= { min: 0, list: [] }).list.push(s);
-    if (s.status === 'ok') map[k].min += s.minutes;
+  (S.mine || []).forEach((r) => {
+    const e = (map[r.day] ||= { pts: 0, list: [] });
+    e.list.push(r);
+    if (r.status === 'ok') e.pts += r.points;
   });
   return map;
 }
 function streak(map) {
   let n = 0;
   const d = startOfDay(new Date());
-  if (!map[ymd(d)]?.min) d.setDate(d.getDate() - 1); // 오늘 아직 안 했으면 어제부터
-  while (map[ymd(d)]?.min > 0) { n++; d.setDate(d.getDate() - 1); }
+  if (!map[ymd(d)]?.pts) d.setDate(d.getDate() - 1); // 오늘 아직 안 했으면 어제부터
+  while (map[ymd(d)]?.pts > 0) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-const level = (m) => (!m ? 0 : m < 30 ? 1 : m < 60 ? 2 : m < 90 ? 3 : 4);
+const level = (n) => (!n ? 0 : n < 2 ? 1 : n < 3 ? 2 : n < 5 ? 3 : 4);
 const currentSport = () => S.sports.find((s) => s.id === S.selSport) || S.sports[0];
 
 /* ================================================================== */
@@ -310,29 +277,27 @@ const currentSport = () => S.sports.find((s) => s.id === S.selSport) || S.sports
 /* ================================================================== */
 const thumb = (id) => (id ? `<img class="thumb" src="${esc(api.photoUrl(id, 200))}" data-action="photo" data-id="${esc(id)}" loading="lazy" alt="">` : '');
 
-function sessionTags(s) {
+function recordTags(r) {
   const t = [];
-  if (s.status === 'void') t.push('<span class="tag red">무효</span>');
-  if (s.status === 'ok' && s.ended_at) {
-    if (!s.in_period) t.push('<span class="tag gray">연습 · 랭킹 미반영</span>');
-    else if (s.credited_minutes === 0) t.push(`<span class="tag gray">${S.config.min_session_minutes}분 미만</span>`);
-    else if (s.credited_minutes < s.minutes) t.push(`<span class="tag orange">${fmtDur(s.credited_minutes)} 인정</span>`);
+  if (r.status === 'void') t.push('<span class="tag red">무효</span>');
+  if (r.group_id) t.push(`<span class="tag">👥 단체 ${r.group_size}명</span>`);
+  if (r.status === 'ok') {
+    if (!r.in_period) t.push('<span class="tag gray">연습 · 랭킹 미반영</span>');
+    else t.push(`<span class="tag orange">+${r.points}회</span>`);
   }
   return t.join('');
 }
-function sessionItem(s, { owner = true, showDate = false } = {}) {
-  const range = s.ended_at
-    ? `${hm(s.started_at)} – ${hm(s.ended_at)} · ${fmtDur(s.minutes)}`
-    : `${hm(s.started_at)} 시작 · 운동 중`;
+function recordItem(r) {
+  const sub = r.group_id ? `함께: ${esc(nameList(r.members || []))}${r.mine ? '' : ' (다른 회원이 등록)'}` : '';
   return `<div class="session">
-    <div class="s-emoji">${esc(s.sport_emoji)}</div>
+    <div class="s-emoji">${esc(r.sport_emoji)}</div>
     <div class="s-body">
-      <div class="s-title"><b>${esc(s.sport_name)}</b>${sessionTags(s)}</div>
-      <small>${showDate ? `${mdw(s.started_at)} · ` : ''}${range}</small>
-      ${s.memo ? `<small class="memo">${esc(s.memo)}</small>` : ''}
+      <div class="s-title"><b>${esc(r.sport_name)}</b>${recordTags(r)}</div>
+      ${sub ? `<small>${sub}</small>` : ''}
+      ${r.memo ? `<small class="memo">${esc(r.memo)}</small>` : ''}
     </div>
-    <div class="s-photos">${thumb(s.start_photo)}${thumb(s.end_photo)}</div>
-    ${owner && s.ended_at ? `<button class="icon-btn" data-action="del" data-id="${esc(s.id)}" aria-label="삭제">${ICON.trash}</button>` : ''}
+    <div class="s-photos">${thumb(r.photo)}</div>
+    <button class="icon-btn" data-action="del" data-id="${esc(r.id)}" aria-label="삭제">${ICON.trash}</button>
   </div>`;
 }
 
@@ -345,7 +310,7 @@ function viewLogin() {
       <div class="ball big">🏀</div>
       <p class="eyebrow">Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
-      <span class="pill">1.1 – 2.28 · 운동 시간 랭킹전</span>
+      <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
     </div>
     <form id="login-form" class="card stack" autocomplete="off">
       <label class="field">초대코드<input name="code" required placeholder="공지된 코드를 입력하세요" value="${esc(S.code || '')}" autocapitalize="characters"></label>
@@ -363,119 +328,97 @@ function viewLogin() {
 function viewHome() {
   const st = myStats();
   const map = byDay();
-  const today = map[ymd(new Date())]?.list || [];
+  const tk = todayKey();
+  const today = map[tk]?.list || [];
   // 이번 주(월~일)
   const mon = startOfDay(new Date()); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7));
-  const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(mon.getTime() + i * DAY); return { d, min: map[ymd(d)]?.min || 0 }; });
-  const wMax = Math.max(60, ...week.map((w) => w.min));
-  const wTotal = week.reduce((a, w) => a + w.min, 0);
-  const todayKey = ymd(new Date());
+  const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(mon.getTime() + i * DAY); return { d, n: map[ymd(d)]?.pts || 0 }; });
+  const wMax = Math.max(3, ...week.map((w) => w.n));
+  const wTotal = week.reduce((a, w) => a + w.n, 0);
 
   return `
   <header class="top">
     <div>
       ${ddayChip()}
-      <h1>${esc(S.me.name)}님,<br>${S.active ? '지금 불태우는 중! 🔥' : '오늘도 땀 흘려볼까요?'}</h1>
+      <h1>${esc(S.me.name)}님,<br>오늘도 땀 흘려볼까요?</h1>
     </div>
     <button data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
   </header>
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요. 다른 참가자는 가짜 데이터예요.</div>' : ''}
 
-  ${S.active ? liveCard() : logCard()}
+  ${logCard()}
 
   <section class="stats">
-    <div class="stat accent"><small>인정 운동시간</small><b>${durHtml(st.total)}</b></div>
-    <div class="stat"><small>운동 횟수</small><b>${st.count}<i>회</i></b></div>
+    <div class="stat accent"><small>인정 횟수</small><b>${st.total}<i>회</i></b></div>
+    <div class="stat"><small>단체 인증</small><b>${st.groups}<i>번</i></b></div>
     <div class="stat" data-action="tab" data-tab="rank"><small>내 순위</small><b>${st.rank && st.total ? `${st.rank.rank}<i>위</i>` : '–'}</b>${st.participants ? `<i>/ ${st.participants}명</i>` : ''}</div>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>이번 주</h2><span class="sub">${fmtDur(wTotal)}</span></div>
+    <div class="card-head"><h2>이번 주</h2><span class="sub">${wTotal}회</span></div>
     <div class="week">
-      ${week.map((w) => `<div class="col ${ymd(w.d) === todayKey ? 'today' : ''}">
-        <span class="v">${w.min ? (w.min >= 60 ? `${(w.min / 60).toFixed(1)}h` : `${w.min}m`) : ''}</span>
-        <div class="bar ${w.min ? 'on' : ''}" style="height:${Math.max(8, (w.min / wMax) * 82)}px"></div>
+      ${week.map((w) => `<div class="col ${ymd(w.d) === tk ? 'today' : ''}">
+        <span class="v">${w.n || ''}</span>
+        <div class="bar ${w.n ? 'on' : ''}" style="height:${Math.max(8, (w.n / wMax) * 82)}px"></div>
         <span class="lbl">${WD[w.d.getDay()]}</span></div>`).join('')}
     </div>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>오늘의 기록</h2><span class="sub">${mdw(new Date())}</span></div>
+    <div class="card-head"><h2>오늘의 기록</h2><span class="sub">${mdw(tk)}</span></div>
     ${S.mine === null ? '<div class="skeleton" style="height:60px"></div>'
-      : today.length ? `<div class="list">${today.map((s) => sessionItem(s)).join('')}</div>`
+      : today.length ? `<div class="list">${today.map((r) => recordItem(r)).join('')}</div>`
       : '<div class="empty"><span class="big-emoji">🌙</span>아직 오늘 기록이 없어요</div>'}
   </section>`;
 }
 
 /* ---------- 운동 기록하기 (홈 메인) ---------- */
-const DUR_QUICK = [30, 60, 90, 120];
-const parseDay = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
-function formStart() {
-  const f = S.form;
-  if (f.start) return f.start;
-  if (f.date === ymd(new Date())) {
-    // 오늘이면 '방금 끝낸 운동' 기준으로 시작 시각을 잡아준다 (10분 단위 내림)
-    const d = new Date(Date.now() - f.dur * 60000);
-    if (ymd(d) !== f.date) return '00:00';
-    return `${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 10) * 10)}`;
-  }
-  return '19:00';
-}
-function formTimes() {
-  const start = new Date(`${S.form.date}T${formStart()}`);
-  return { start, end: new Date(start.getTime() + S.form.dur * 60000) };
-}
 function dateLabel(k) {
-  const today = ymd(new Date()), yest = ymd(new Date(Date.now() - DAY));
-  return k === today ? '오늘' : k === yest ? '어제' : `${parseDay(k).getMonth() + 1}/${parseDay(k).getDate()}`;
+  const tk = todayKey(), yest = ymd(new Date(Date.now() - DAY));
+  return k === tk ? '오늘' : k === yest ? '어제' : `${parseDay(k).getMonth() + 1}/${parseDay(k).getDate()}`;
 }
 function logCard() {
   const f = S.form;
+  const g = G();
   const cur = currentSport();
-  const { start, end } = formTimes();
-  const today = ymd(new Date()), yest = ymd(new Date(Date.now() - DAY));
-  const other = f.date !== today && f.date !== yest;
-  const off = S.config && !inEvent(start);
+  const tk = todayKey(), yest = ymd(new Date(Date.now() - DAY));
+  const other = f.date !== tk && f.date !== yest;
+  const size = f.members.length + 1;
+  const off = S.config && !inEvent(f.date);
   return `<section class="card log" id="log">
-    <div class="card-head"><h2>운동 기록하기</h2>
-      <button class="btn ghost small" data-action="start">⏱️ 타이머로 재기</button></div>
+    <div class="card-head"><h2>운동 기록하기</h2><span class="sub">1건 = 1회</span></div>
     <div class="chips">
       ${S.sports.map((s) => `<button class="chip ${cur && s.id === cur.id ? 'on' : ''}" data-action="sport" data-id="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join('')}
       <button class="chip add" data-action="add-sport">＋ 종목 추가</button>
     </div>
     <div class="f-row"><span class="f-lbl">날짜</span>
       <div class="seg">
-        <button class="${f.date === today ? 'on' : ''}" data-action="f-date" data-day="${today}">오늘</button>
+        <button class="${f.date === tk ? 'on' : ''}" data-action="f-date" data-day="${tk}">오늘</button>
         <button class="${f.date === yest ? 'on' : ''}" data-action="f-date" data-day="${yest}">어제</button>
-        <label class="seg-date ${other ? 'on' : ''}">📅 ${other ? dateLabel(f.date) : '다른 날'}<input type="date" id="f-date" value="${f.date}" max="${today}"></label>
+        <label class="seg-date ${other ? 'on' : ''}">📅 ${other ? dateLabel(f.date) : '다른 날'}<input type="date" id="f-date" value="${f.date}" max="${tk}"></label>
       </div></div>
-    <div class="f-row"><span class="f-lbl">운동 시간</span>
-      <div class="stepper">
-        <button data-action="f-dur" data-d="-10" aria-label="10분 줄이기">−</button>
-        <b>${fmtDur(f.dur)}</b>
-        <button data-action="f-dur" data-d="10" aria-label="10분 늘리기">＋</button>
+    <div class="f-row"><span class="f-lbl">누구와</span>
+      <div class="seg">
+        <button class="${f.group ? '' : 'on'}" data-action="f-mode" data-group="0">혼자</button>
+        <button class="${f.group ? 'on' : ''}" data-action="f-mode" data-group="1">👥 동호회 단체</button>
       </div></div>
-    <div class="quick">${DUR_QUICK.map((m) => `<button class="${f.dur === m ? 'on' : ''}" data-action="f-dur" data-set="${m}">${fmtDur(m)}</button>`).join('')}</div>
-    <div class="f-row"><span class="f-lbl">시작 시각</span>
-      <span class="time-wrap"><input type="time" id="f-start" class="time-in" value="${formStart()}"><span class="hint" id="f-end">→ ${hm(end)} 종료</span></span></div>
+    ${f.group ? `<div class="group-box">
+      <div class="members">
+        <span class="m-chip me">${esc(S.me.name)} (나)</span>
+        ${f.members.map((n, i) => `<span class="m-chip">${esc(n)}<button data-action="f-unmember" data-i="${i}" aria-label="${esc(n)} 빼기">×</button></span>`).join('')}
+        <button class="m-add" data-action="f-people">＋ 함께한 사람</button>
+      </div>
+      <p class="g-hint ${size >= g.min ? 'ok' : ''}">${size >= g.min
+        ? `✅ 나 포함 <b>${size}명</b> — 모두 각자 <b>${g.pts}회</b>씩 인정돼요`
+        : `나 포함 <b>${size}명</b> · <b>${g.min - size}명</b> 더 추가하면 각자 ${g.pts}회씩 인정돼요`}</p>
+    </div>` : ''}
     <button type="button" class="photo-drop ${f.preview ? 'filled' : ''}" data-action="f-photo">
-      ${f.preview ? `<img src="${f.preview}" alt=""><span class="re">다시 선택</span>` : '<span class="ic">📸</span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이게 찍어주세요</small>'}
+      ${f.preview ? `<img src="${f.preview}" alt=""><span class="re">다시 선택</span>`
+        : `<span class="ic">📸</span><b>인증 사진 1장</b><small>${f.group ? '함께한 사람들이 나오게 찍어주세요' : '운동 중이거나 운동한 곳이 보이게 찍어주세요'}</small>`}
     </button>
     <input class="input" id="f-memo" maxlength="60" placeholder="메모 (선택) 예: 퇴근 후 회사 앞 헬스장" value="${esc(f.memo)}">
     ${off ? '<div class="notice">ℹ️ <span>이벤트 기간이 아닌 날이라 <b>연습 기록</b>으로 저장돼요. (랭킹 미반영)</span></div>' : ''}
-    <button class="btn primary big" data-action="f-save">기록 저장하기</button>
-  </section>`;
-}
-
-function liveCard() {
-  const a = S.active;
-  return `<section class="live-card">
-    <div class="live-top"><span class="live-dot">운동 중</span><span style="font-weight:750">${esc(a.sport_emoji)} ${esc(a.sport_name)}</span></div>
-    <div class="timer" id="timer">${clock(Date.now() - new Date(a.started_at))}</div>
-    <div class="live-meta">${a.start_photo ? `<img src="${esc(api.photoUrl(a.start_photo, 200))}" data-action="photo" data-id="${esc(a.start_photo)}" alt="">` : ''}
-      <span>${hm(a.started_at)}에 시작했어요<br><small style="opacity:.8">앱을 닫아도 시간은 계속 기록돼요</small></span></div>
-    <button class="btn white big" data-action="end">📸 종료 사진 찍고 끝내기</button>
-    <button class="link light" data-action="cancel">이 기록 취소하기</button>
+    <button class="btn primary big" data-action="f-save">${f.group && size >= g.min ? `단체 기록 저장 · 각자 +${g.pts}회` : '기록 저장 · +1회'}</button>
   </section>`;
 }
 
@@ -487,18 +430,18 @@ function viewCal() {
   const days = new Date(y, mo + 1, 0).getDate();
   const lead = new Date(y, mo, 1).getDay();
   const map = byDay();
-  const todayKey = ymd(new Date());
-  let monthMin = 0, monthDays = 0, monthCnt = 0;
+  const tk = todayKey();
+  let monthPts = 0, monthDays = 0, monthGroups = 0;
   for (let d = 1; d <= days; d++) {
     const e = map[ymd(new Date(y, mo, d))];
-    if (e?.min) { monthMin += e.min; monthDays++; monthCnt += e.list.filter((s) => s.ended_at && s.status === 'ok').length; }
+    if (e?.pts) { monthPts += e.pts; monthDays++; monthGroups += e.list.filter((r) => r.status === 'ok' && r.group_id).length; }
   }
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push('<div class="day pad"></div>');
   for (let d = 1; d <= days; d++) {
-    const date = new Date(y, mo, d), k = ymd(date), e = map[k];
-    const cls = [`l${level(e?.min)}`, k === todayKey ? 'today' : '', k === S.day ? 'sel' : '', inEvent(new Date(y, mo, d, 12)) ? '' : 'off'].join(' ');
-    cells.push(`<button class="day ${cls}" data-action="day" data-day="${k}">${d}${e?.min ? `<span class="m">${e.min >= 60 ? `${(e.min / 60).toFixed(1)}h` : `${e.min}m`}</span>` : ''}</button>`);
+    const k = ymd(new Date(y, mo, d)), e = map[k];
+    const cls = [`l${level(e?.pts)}`, k === tk ? 'today' : '', k === S.day ? 'sel' : '', inEvent(k) ? '' : 'off'].join(' ');
+    cells.push(`<button class="day ${cls}" data-action="day" data-day="${k}">${d}${e?.pts ? `<span class="m">${e.pts}회</span>` : ''}</button>`);
   }
   const sel = map[S.day]?.list || [];
   const st = streak(map);
@@ -515,8 +458,8 @@ function viewCal() {
     </div>
     <div class="summary">
       <div><small>운동한 날</small><b>${monthDays}일</b></div>
-      <div><small>운동 시간</small><b>${fmtDur(monthMin)}</b></div>
-      <div><small>운동 횟수</small><b>${monthCnt}회</b></div>
+      <div><small>횟수</small><b>${monthPts}회</b></div>
+      <div><small>단체 인증</small><b>${monthGroups}번</b></div>
     </div>
     <div class="cal-grid">
       ${WD.map((w) => `<div class="wd">${w}</div>`).join('')}
@@ -525,11 +468,11 @@ function viewCal() {
     <div class="legend">적게 <span style="background:#FFE6D6"></span><span style="background:#FFC9A6"></span><span style="background:#FF9C5F"></span><span style="background:#F26B1D"></span> 많이</div>
   </section>
   <section class="card">
-    <div class="card-head"><h2>${mdw(S.day)}</h2><span class="sub">${map[S.day]?.min ? fmtDur(map[S.day].min) : ''}</span></div>
-    ${S.day <= todayKey ? `<button class="btn ghost small add-day" data-action="log-day" data-day="${S.day}">＋ 이 날 운동 기록하기</button>` : ''}
+    <div class="card-head"><h2>${mdw(S.day)}</h2><span class="sub">${map[S.day]?.pts ? `${map[S.day].pts}회` : ''}</span></div>
+    ${S.day <= tk ? `<button class="btn ghost small add-day" data-action="log-day" data-day="${S.day}">＋ 이 날 운동 기록하기</button>` : ''}
     ${S.mine === null ? '<div class="skeleton" style="height:60px"></div>'
-      : sel.length ? `<div class="list">${sel.map((s) => sessionItem(s)).join('')}</div>`
-      : `<div class="empty"><span class="big-emoji">🗓️</span>이 날은 기록이 없어요</div>`}
+      : sel.length ? `<div class="list">${sel.map((r) => recordItem(r)).join('')}</div>`
+      : '<div class="empty"><span class="big-emoji">🗓️</span>이 날은 기록이 없어요</div>'}
   </section>`;
 }
 
@@ -538,32 +481,33 @@ function viewCal() {
 /* ================================================================== */
 function viewRank() {
   const rows = S.board[S.scope];
+  const g = G();
   const head = `<div class="page-head"><h1>랭킹</h1>
     <div class="seg"><button class="${S.scope === 'all' ? 'on' : ''}" data-action="scope" data-scope="all">전체</button><button class="${S.scope === 'week' ? 'on' : ''}" data-action="scope" data-scope="week">이번 주</button></div></div>`;
   if (!rows) return head + '<div class="skeleton" style="height:230px;border-radius:26px"></div><div class="skeleton" style="height:300px"></div>';
 
-  const ranked = rows.filter((r) => r.total_minutes > 0);
+  const ranked = rows.filter((r) => r.total > 0);
   const top = [ranked[1], ranked[0], ranked[2]];
   const medal = ['🥈', '🥇', '🥉'], cls = ['r2', 'r1', 'r3'];
   const meRow = rows.find((r) => r.id === S.me.id);
-  const above = meRow && meRow.total_minutes > 0 ? ranked.filter((r) => r.total_minutes > meRow.total_minutes).pop() : ranked[ranked.length - 1];
+  const above = meRow && meRow.total > 0 ? ranked.filter((r) => r.total > meRow.total).pop() : ranked[ranked.length - 1];
 
   return `${head}
   <section class="podium">
     ${top.map((r, i) => r ? `<div class="p-col ${cls[i]}">
         <span class="medal">${medal[i]}</span>${avatar(r.name, i === 1 ? 'lg' : '')}
-        <span class="nm">${esc(r.name)}</span><span class="tm">${fmtDur(r.total_minutes)}</span>
+        <span class="nm">${esc(r.name)}</span><span class="tm">${r.total}회</span>
         <div class="stand">${r.rank}</div></div>`
       : `<div class="p-col ${cls[i]} empty-slot"><span class="medal">${medal[i]}</span>${avatar('?', i === 1 ? 'lg' : '')}<span class="nm">도전자 대기</span><span class="tm">&nbsp;</span><div class="stand"></div></div>`).join('')}
   </section>
 
   ${meRow ? `<section class="card my-rank">
-      <div class="big">${meRow.total_minutes ? meRow.rank : '–'}<small>${meRow.total_minutes ? '위' : ''}</small></div>
+      <div class="big">${meRow.total ? meRow.rank : '–'}<small>${meRow.total ? '위' : ''}</small></div>
       <div style="flex:1;min-width:0">
-        <b>${meRow.total_minutes ? `${fmtDur(meRow.total_minutes)} · ${meRow.sessions}회` : '아직 랭킹에 반영된 기록이 없어요'}</b>
-        <small class="hint" style="display:block">${meRow.total_minutes && meRow.rank === 1 ? '1위를 지키고 있어요! 👑'
-          : above ? `${esc(above.name)}님까지 <b style="color:var(--orange)">${fmtDur(above.total_minutes - meRow.total_minutes + 1)}</b> 남았어요` : '첫 운동을 기록해 보세요'}</small>
-        ${above && meRow.total_minutes ? `<div class="gap-bar"><div style="width:${Math.min(100, (meRow.total_minutes / above.total_minutes) * 100)}%"></div></div>` : ''}
+        <b>${meRow.total ? `${meRow.total}회 · 단체 ${meRow.groups}번` : '아직 랭킹에 반영된 기록이 없어요'}</b>
+        <small class="hint" style="display:block">${meRow.total && meRow.rank === 1 ? '1위를 지키고 있어요! 👑'
+          : above ? `${esc(above.name)}님까지 <b style="color:var(--orange)">${above.total - meRow.total + 1}회</b> 남았어요` : '첫 운동을 기록해 보세요'}</small>
+        ${above && meRow.total ? `<div class="gap-bar"><div style="width:${Math.min(100, (meRow.total / above.total) * 100)}%"></div></div>` : ''}
       </div></section>` : ''}
 
   <section class="card">
@@ -571,12 +515,12 @@ function viewRank() {
       <button class="icon-btn" data-action="refresh-rank" aria-label="새로고침">${ICON.refresh}</button></div>
     <div class="list">
       ${rows.map((r) => `<div class="rank-row ${r.id === S.me.id ? 'me' : ''}">
-        <span class="no">${r.total_minutes ? r.rank : '–'}</span>${avatar(r.name, 'sm')}
+        <span class="no">${r.total ? r.rank : '–'}</span>${avatar(r.name, 'sm')}
         <div class="who"><b>${esc(r.name)}</b>${r.id === S.me.id ? '<span class="me-badge">나</span>' : ''}
-          <small>${r.sessions}회 · ${r.days}일 운동${r.last_emoji ? ` · 최근 ${esc(r.last_emoji)}` : ''}</small></div>
-        <span class="tm">${fmtDur(r.total_minutes)}</span></div>`).join('') || '<div class="empty">아직 참가자가 없어요</div>'}
+          <small>${r.days}일 운동${r.groups ? ` · 단체 ${r.groups}번` : ''}${r.last_emoji ? ` · 최근 ${esc(r.last_emoji)}` : ''}</small></div>
+        <span class="tm">${r.total}회</span></div>`).join('') || '<div class="empty">아직 참가자가 없어요</div>'}
     </div>
-    <p class="hint" style="margin-top:12px">이벤트 기간 내 · ${S.config.min_session_minutes}분 이상 · 1회 최대 ${fmtDur(S.config.max_session_minutes)}까지 인정된 운동 시간 합계 기준이에요.</p>
+    <p class="hint" style="margin-top:12px">이벤트 기간 내 인정 횟수 합계 기준이에요. 기록 1건 = 1회, 동호회원 ${g.min}명 이상 단체 인증 = 각자 ${g.pts}회.</p>
   </section>`;
 }
 
@@ -588,36 +532,31 @@ function viewFeed() {
   const head = `<div class="page-head"><h1>운동 피드</h1><button class="icon-btn" data-action="refresh-feed" aria-label="새로고침">${ICON.refresh}</button></div>`;
   if (!f) return head + '<div class="skeleton" style="height:320px"></div>';
   return `${head}
-  ${f.live.length ? `<div class="hint" style="font-weight:700;color:var(--ink-2)">🔥 지금 운동 중 ${f.live.length}명</div>
-    <div class="live-strip">${f.live.map((l) => `<div class="live-pill">${avatar(l.name)}<span>${esc(l.name)} ${esc(l.sport_emoji)} <span class="hint">${timeAgo(l.started_at).replace(' 전', '째')}</span></span></div>`).join('')}</div>` : ''}
-  ${f.items.length ? f.items.map((s) => {
-    const photos = s.is_manual
-      ? [s.start_photo || s.end_photo].filter(Boolean).map((id) => ['인증', id, '', 'end'])
-      : [s.start_photo && ['START', s.start_photo, hm(s.started_at), ''], s.end_photo && ['END', s.end_photo, hm(s.ended_at), 'end']].filter(Boolean);
-    return `<article class="card feed-card">
-      <div class="feed-head">${avatar(s.participant_name)}
-        <div class="who"><b>${esc(s.participant_name)}</b><small>${esc(s.sport_emoji)} ${esc(s.sport_name)} · ${s.is_manual ? `${mdw(s.started_at)} ${hm(s.started_at)}` : timeAgo(s.ended_at)}</small></div>
-        <span class="feed-dur">${fmtDur(s.minutes)}</span></div>
-      ${photos.length ? `<div class="feed-photos ${photos.length === 1 ? 'one' : ''}">${photos.map(([t, id, time, c]) =>
-        `<div class="ph"><img src="${esc(api.photoUrl(id, 600))}" data-action="photo" data-id="${esc(id)}" loading="lazy" alt=""><span class="${c}">${t}${time ? ` ${time}` : ''}</span></div>`).join('')}</div>` : ''}
-      ${s.memo ? `<p class="muted" style="margin-top:10px">${esc(s.memo)}</p>` : ''}
-    </article>`;
-  }).join('') : '<section class="card"><div class="empty"><span class="big-emoji">📷</span>아직 올라온 운동 인증이 없어요.<br>첫 번째 주인공이 되어보세요!</div></section>'}`;
+  ${f.length ? f.map((s) => `<article class="card feed-card">
+      <div class="feed-head">${avatar(s.creator_name)}
+        <div class="who"><b>${esc(s.creator_name)}</b><small>${esc(s.sport_emoji)} ${esc(s.sport_name)} · ${mdw(s.day)}</small></div>
+        <span class="feed-dur">${s.group_size > 1 ? `👥 ${s.group_size}명` : ''}</span></div>
+      ${s.photo ? `<div class="feed-photos one"><div class="ph"><img src="${esc(api.photoUrl(s.photo, 600))}" data-action="photo" data-id="${esc(s.photo)}" loading="lazy" alt="">
+        <span class="end">${s.group_size > 1 ? `단체 · 각자 +${s.points}회` : `+${s.points}회`}</span></div></div>` : ''}
+      ${s.group_size > 1 ? `<p class="muted" style="margin-top:10px">👥 ${esc(s.members.join(', '))}</p>` : ''}
+      ${s.memo ? `<p class="muted" style="margin-top:6px">${esc(s.memo)}</p>` : ''}
+      <p class="hint" style="margin-top:6px">${timeAgo(s.created_at)} 등록</p>
+    </article>`).join('') : '<section class="card"><div class="empty"><span class="big-emoji">📷</span>아직 올라온 운동 인증이 없어요.<br>첫 번째 주인공이 되어보세요!</div></section>'}`;
 }
 
 /* ================================================================== */
 /*  화면: 안내                                                          */
 /* ================================================================== */
 function viewInfo() {
-  const c = S.config;
-  const start = new Date(c.event_start), endIncl = new Date(new Date(c.event_end).getTime() - 1);
-  const total = new Date(c.event_end) - start;
+  const g = G();
+  const start = parseDay(evStart()), endIncl = new Date(parseDay(evEnd()).getTime() - DAY);
+  const total = parseDay(evEnd()) - start;
   const pct = Math.max(0, Math.min(100, ((Date.now() - start) / total) * 100));
   return `
   <section class="poster">
     <p class="eyebrow">Winter Challenge 2027</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
-    <p>추운 겨울에도 멈추지 않는 우리.<br>두 달 동안 가장 오래 땀 흘린 사람은 누구?</p>
+    <p>추운 겨울에도 멈추지 않는 우리.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
     <div class="period">🗓️ ${dot(start)} – ${dot(endIncl)}</div>
     <div class="progress"><div class="track"><div style="width:${pct}%"></div></div>
       <small><span>${eventPhase() === 'before' ? '시작 전' : eventPhase() === 'after' ? '종료' : `${Math.round(pct)}% 진행`}</span><span>3월 시상</span></small></div>
@@ -627,13 +566,14 @@ function viewInfo() {
     <div class="card-head"><h2>이벤트 개요</h2></div>
     <ul class="rules">
       <li><span><b>농구·헬스·러닝 등 모든 운동</b>이 인정돼요. 목록에 없으면 종목을 직접 추가하세요.</span></li>
-      <li><span>순위는 <b>운동한 시간의 합계</b>로 정해요. 운동 횟수도 함께 보여드려요.</span></li>
-      <li><span>하루에 여러 번 기록해도 되지만, <b>시간이 겹치는 기록은 저장되지 않아요.</b></span></li>
+      <li><span>순위는 <b>운동 인증 횟수의 합계</b>로 정해요. 운동 시간은 상관없어요.</span></li>
+      <li><span>운동하고 <b>사진 1장</b>으로 인증하면 <b>1회</b>. 하루에 여러 번 해도 모두 인정돼요.</span></li>
+      <li><span>👥 <b>동호회원 ${g.min}명 이상 단체 운동</b>을 인증하면 <b>참여자 각자 ${g.pts}회</b>로 인정돼요.</span></li>
     </ul>
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>🏆 시상 <span class="hint">3월 진행 · 상품권 예정</span></h2></div>
+    <div class="card-head"><h2>🏆 시상 <span class="hint">3월 진행</span></h2></div>
     <div class="prize"><div class="medal g">🥇</div><div class="what"><b>1위</b><small>농구 용품</small></div><div class="amt">30만원 상당</div></div>
     <div class="prize"><div class="medal s">🥈</div><div class="what"><b>2위</b><small>농구 용품</small></div><div class="amt">20만원 상당</div></div>
     <div class="prize"><div class="medal b">🥉</div><div class="what"><b>3위</b><small>농구 용품</small></div><div class="amt">10만원 상당</div></div>
@@ -643,21 +583,20 @@ function viewInfo() {
   <section class="card">
     <div class="card-head"><h2>📸 기록 방법</h2></div>
     <ol class="steps" style="margin:0;padding:0">
-      <li><span><b>홈에서 ‘운동 기록하기’</b><small>종목·날짜·운동 시간·시작 시각을 고르세요.</small></span></li>
+      <li><span><b>홈에서 ‘운동 기록하기’</b><small>종목과 날짜를 고르세요. 지난 날짜도 캘린더에서 기록할 수 있어요.</small></span></li>
       <li><span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이는 사진이면 돼요. 앨범 사진도 OK.</small></span></li>
-      <li><span><b>저장하면 랭킹에 바로 반영</b><small>지난 날짜도 캘린더에서 날짜를 눌러 기록할 수 있어요.</small></span></li>
+      <li><span><b>단체 운동이면 ‘동호회 단체’</b><small>함께한 사람을 나 포함 ${g.min}명 이상 고르면, 한 명만 올려도 모두에게 ${g.pts}회씩 기록돼요.</small></span></li>
     </ol>
-    <p class="hint" style="margin-top:12px">⏱️ 실시간으로 재고 싶다면 ‘타이머로 재기’로 시작·종료 사진을 찍어 기록할 수도 있어요.</p>
   </section>
 
   <section class="card">
     <div class="card-head"><h2>규칙</h2></div>
     <ul class="rules">
-      <li>사진에는 이름·종목·운동 시각이 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
-      <li>${c.min_session_minutes}분 미만 기록은 랭킹에 반영되지 않아요.</li>
-      <li>1회 기록은 최대 ${fmtDur(c.max_session_minutes)}까지 인정돼요.</li>
+      <li>사진에는 이름·종목·날짜가 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
+      <li>단체 인증 사진에는 함께한 사람들이 나오게 찍어주세요. 단체 기록은 한 명만 올리면 돼요. (같은 운동을 여러 명이 중복으로 올리지 마세요)</li>
+      <li>함께한 사람 목록에 이름이 없으면 실명으로 새로 추가할 수 있어요. 그 사람이 나중에 같은 이름으로 들어오면 기록이 이어져요.</li>
       <li>이벤트 기간(${dot(start)}~${dot(endIncl)}) 밖의 기록은 연습 기록으로만 남아요.</li>
-      <li>인증이 부적절한 기록은 운영진이 무효 처리할 수 있어요.</li>
+      <li>인증이 부적절하거나 중복된 기록은 운영진이 무효 처리할 수 있어요.</li>
     </ul>
   </section>
 
@@ -694,7 +633,7 @@ function render() {
 const rerender = (...tabs) => { if (S.me && tabs.includes(S.tab)) render(); };
 
 async function loadMine() {
-  try { S.mine = await api.mySessions(S.token); } catch (e) { return handleErr(e); }
+  try { S.mine = await api.myRecords(S.token); } catch (e) { return handleErr(e); }
   rerender('home', 'cal');
 }
 async function loadBoard(scope = S.scope) {
@@ -710,10 +649,11 @@ function refreshAll() {
   loadBoard('all');
   if (S.board.week) loadBoard('week');
   if (S.feed) loadFeed();
+  S.people = null;
 }
 
 function applyBoot(b) {
-  S.me = b.me; S.config = b.config; S.sports = b.sports; S.active = b.active;
+  S.me = b.me; S.config = b.config; S.sports = b.sports;
   if (!S.sports.some((s) => s.id === S.selSport)) S.selSport = S.sports[0]?.id ?? null;
 }
 
@@ -752,7 +692,7 @@ async function boot() {
 
 function logout() {
   localStorage.removeItem('wc_token');
-  Object.assign(S, { token: null, me: null, mine: null, active: null, board: { all: null, week: null }, feed: null, tab: 'home' });
+  Object.assign(S, { token: null, me: null, mine: null, board: { all: null, week: null }, feed: null, people: null, tab: 'home' });
   closeSheet(true);
   render();
 }
@@ -790,70 +730,14 @@ const actions = {
     });
   },
 
-  /* 운동 시작 */
-  start() {
-    const sport = currentSport();
-    if (!sport) return toast('종목을 먼저 선택해 주세요');
-    pickPhoto(true).then((file) => file && photoConfirm({
-      file,
-      label: `${S.me.name} · ${sport.emoji} ${sport.name} 시작 · ${stamp()}`,
-      title: `${sport.emoji} ${sport.name} 시작!`,
-      desc: '이 사진으로 운동을 시작할까요?',
-      confirmText: '운동 시작',
-      submit: async (dataUrl) => {
-        const photoId = await api.uploadPhoto(dataUrl, uploadMeta('start'));
-        S.active = await api.startSession(S.token, sport.id, photoId);
-        closeSheet(true);
-        S.tab = 'home'; render(); loadMine();
-        toast('타이머 시작! 화이팅 💪');
-      },
-    }));
-  },
-
-  /* 운동 종료 */
-  end() {
-    const a = S.active;
-    if (!a) return;
-    pickPhoto(true).then((file) => {
-      if (!file) return;
-      const elapsedMin = Math.floor((Date.now() - new Date(a.started_at)) / 60000);
-      const long = elapsedMin > S.config.max_session_minutes;
-      photoConfirm({
-        file,
-        label: `${S.me.name} · ${a.sport_emoji} ${a.sport_name} 종료 · ${stamp()}`,
-        title: '운동 끝! 수고했어요 👏',
-        desc: `${hm(a.started_at)}부터 <b>${fmtDur(elapsedMin)}</b> 운동했어요.`,
-        extra: long ? `<div class="notice">⏰ <span>${fmtDur(S.config.max_session_minutes)} 넘게 기록됐어요. 종료를 깜빡했다면 실제 종료 시각을 입력해 주세요.</span></div>
-          <label class="field">실제 종료 시각<input type="datetime-local" id="end-at" value="${ymd(new Date())}T${hm(new Date())}" min="${ymd(a.started_at)}T${hm(a.started_at)}" max="${ymd(new Date())}T${hm(new Date())}"></label>` : '',
-        confirmText: '저장하기',
-        submit: async (dataUrl, sh) => {
-          let endedAt = null;
-          const inp = sh.querySelector('#end-at');
-          if (inp?.value) {
-            const d = new Date(inp.value);
-            if (!(d > new Date(a.started_at))) throw new Error('종료 시각이 시작 시각보다 빨라요');
-            endedAt = d.toISOString();
-          }
-          const photoId = await api.uploadPhoto(dataUrl, uploadMeta('end'));
-          const done = await api.endSession(S.token, a.id, photoId, endedAt);
-          S.active = null;
-          render(); refreshAll();
-          showDone(done);
-        },
-      });
-    });
-  },
-
-  async cancel() {
-    if (!(await confirmSheet('진행 중인 기록을 취소할까요?', '지금까지의 운동 시간은 저장되지 않아요.', '기록 취소', true))) return;
-    try { await api.cancelSession(S.token, S.active.id); S.active = null; render(); loadMine(); toast('기록을 취소했어요'); }
-    catch (e) { handleErr(e); }
-  },
-
   async del(el) {
-    const id = el.dataset.id;
-    if (!(await confirmSheet('이 기록을 삭제할까요?', '삭제하면 랭킹에서도 빠지고 되돌릴 수 없어요.', '삭제', true))) return;
-    try { await api.deleteSession(S.token, id); toast('삭제했어요'); refreshAll(); }
+    const r = (S.mine || []).find((x) => x.id === el.dataset.id);
+    if (!r) return;
+    const desc = r.group_id && r.mine
+      ? `내가 올린 단체 기록이라 <b>함께한 ${r.group_size - 1}명의 기록도 함께 삭제</b>돼요.`
+      : r.group_id ? '단체 기록에서 내 기록만 빠지고, 다른 사람 기록은 그대로예요.' : '삭제하면 랭킹에서도 빠지고 되돌릴 수 없어요.';
+    if (!(await confirmSheet('이 기록을 삭제할까요?', desc, '삭제', true))) return;
+    try { await api.deleteRecord(S.token, r.id); toast('삭제했어요'); refreshAll(); }
     catch (e) { handleErr(e); }
   },
 
@@ -883,15 +767,12 @@ const actions = {
   },
 
   /* 운동 기록하기 폼 */
-  'f-date'(el) { S.form.date = el.dataset.day; S.form.start = null; render(); },
-  'f-dur'(el) {
-    const f = S.form;
-    f.dur = el.dataset.set ? Number(el.dataset.set) : Math.min(S.config.max_session_minutes, Math.max(10, f.dur + Number(el.dataset.d)));
-    localStorage.setItem('wc_dur', f.dur);
-    render();
-  },
+  'f-date'(el) { S.form.date = el.dataset.day; render(); },
+  'f-mode'(el) { S.form.group = el.dataset.group === '1'; render(); },
+  'f-unmember'(el) { S.form.members.splice(Number(el.dataset.i), 1); render(); },
+  'f-people'() { peopleSheet(); },
   'f-photo'() {
-    pickPhoto(false).then((file) => {
+    pickPhoto().then((file) => {
       if (!file) return;
       if (S.form.preview) URL.revokeObjectURL(S.form.preview);
       S.form.file = file; S.form.preview = URL.createObjectURL(file);
@@ -900,30 +781,28 @@ const actions = {
   },
   async 'f-save'(el) {
     const f = S.form;
+    const g = G();
     const sport = currentSport();
     if (!sport) return toast('종목을 선택해 주세요');
-    const { start, end } = formTimes();
-    if (isNaN(start)) return toast('시작 시각을 확인해 주세요');
-    if (end > new Date(Date.now() + 60000)) return toast('아직 끝나지 않은 시간이에요. 시작 시각이나 운동 시간을 확인해 주세요.');
+    if (f.date > todayKey()) return toast('아직 오지 않은 날은 기록할 수 없어요');
+    const members = f.group ? f.members : [];
+    if (f.group && members.length + 1 < g.min) return toast(`단체 인증은 나 포함 ${g.min}명 이상부터예요. 함께한 사람을 추가해 주세요.`);
     if (!f.file) return toast('인증 사진을 1장 추가해 주세요');
-    const clash = (S.mine || []).find((x) => x.status === 'ok' && new Date(x.started_at) < end && (x.ended_at ? new Date(x.ended_at) : Infinity) > start);
-    if (clash) return toast(`${hm(clash.started_at)}${clash.ended_at ? `–${hm(clash.ended_at)}` : ''} ${clash.sport_name} 기록과 시간이 겹쳐요`);
     busy(el, true);
     try {
-      const dataUrl = await processPhoto(f.file, `${S.me.name} · ${sport.emoji} ${sport.name} · ${dot(start)} ${hm(start)}–${hm(end)}`);
-      const photoId = await api.uploadPhoto(dataUrl, uploadMeta('log'));
-      const saved = await api.addManual(S.token, {
-        sportId: sport.id, start: start.toISOString(), end: end.toISOString(), startPhoto: photoId, endPhoto: '', memo: f.memo.trim(),
-      });
+      const size = members.length + 1;
+      const dataUrl = await processPhoto(f.file, `${S.me.name} · ${sport.emoji} ${sport.name} · ${dot(f.date)}${size > 1 ? ` · 단체 ${size}명` : ''}`);
+      const photo = await api.uploadPhoto(dataUrl, uploadMeta(size > 1 ? 'group' : 'solo'));
+      const saved = await api.addRecord(S.token, { sportId: sport.id, day: f.date, photo, memo: f.memo.trim(), members });
       if (f.preview) URL.revokeObjectURL(f.preview);
-      Object.assign(f, { date: ymd(new Date()), start: null, file: null, preview: null, memo: '' });
-      S.day = ymd(start);
+      Object.assign(f, { date: todayKey(), file: null, preview: null, memo: '', members: [] });
+      S.day = saved.day;
       render(); refreshAll();
-      showDone(saved);
+      showDone(saved, members);
     } catch (err) { handleErr(err); busy(el, false); }
   },
   'log-day'(el) {
-    S.form.date = el.dataset.day; S.form.start = null;
+    S.form.date = el.dataset.day;
     actions.tab({ dataset: { tab: 'home' } });
     requestAnimationFrame(() => $('#log')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   },
@@ -952,16 +831,55 @@ const actions = {
   admin() { adminSheet(); },
 };
 
-function showDone(s) {
+/** 함께한 사람 고르기 */
+async function peopleSheet() {
+  const f = S.form;
+  const sel = new Set(f.members);
+  const apply = () => { f.members = [...sel]; render(); };
+  const sh = openSheet(`<h3>함께한 사람</h3>
+    <p class="muted">같이 운동한 동호회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증이에요.</p>
+    <input class="input" id="p-q" placeholder="이름 검색 또는 새 이름 입력" autocomplete="off">
+    <div id="p-list" class="p-list"><div class="skeleton" style="height:120px"></div></div>
+    <button class="btn primary big" data-ok>선택 완료</button>`, { onClose: apply });
+  const q = sh.querySelector('#p-q'), list = sh.querySelector('#p-list'), ok = sh.querySelector('[data-ok]');
+  const draw = () => {
+    const term = q.value.trim();
+    const all = [...new Set([...(S.people || []).map((p) => p.name), ...sel])].sort((a, b) => a.localeCompare(b));
+    const shown = term ? all.filter((n) => n.includes(term)) : all;
+    const exact = all.includes(term) || term === S.me.name;
+    list.innerHTML = `${term && !exact && term.length <= 20 ? `<button class="p-row new" data-new="${esc(term)}"><span class="p-ck">＋</span><span><b>‘${esc(term)}’ 새로 추가</b><small>아직 앱에 들어온 적 없는 사람이면 실명으로 추가하세요</small></span></button>` : ''}
+      ${shown.map((n) => `<button class="p-row ${sel.has(n) ? 'on' : ''}" data-n="${esc(n)}">${avatar(n, 'sm')}<span><b>${esc(n)}</b></span><span class="p-ck">${sel.has(n) ? '✓' : ''}</span></button>`).join('')
+        || (term ? '' : '<div class="empty">아직 다른 참가자가 없어요.<br>위에 이름을 입력해 추가하세요.</div>')}`;
+    ok.textContent = `선택 완료 · 나 포함 ${sel.size + 1}명`;
+  };
+  list.onclick = (e) => {
+    const b = e.target.closest('[data-n],[data-new]');
+    if (!b) return;
+    if (b.dataset.new) { sel.add(b.dataset.new); q.value = ''; }
+    else if (sel.has(b.dataset.n)) sel.delete(b.dataset.n);
+    else sel.add(b.dataset.n);
+    draw();
+  };
+  q.oninput = draw;
+  q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); (list.querySelector('[data-new]') || list.querySelector('[data-n]:not(.on)'))?.click(); } };
+  ok.onclick = () => { closeSheet(true); apply(); };
+  draw();
+  if (!S.people) {
+    try { S.people = await api.people(S.token); } catch (e) { handleErr(e); S.people = []; }
+    if (sh.isConnected) draw();
+  }
+}
+
+function showDone(r, members) {
   const st = myStats();
   const sh = openSheet(`<div class="done-hero">
       <span class="big-emoji">🎉</span>
-      <h3>${esc(s.sport_emoji)} ${esc(s.sport_name)} 완료!</h3>
-      <div class="num">${fmtDur(s.minutes)}</div>
-      <p class="muted">${s.in_period
-        ? (s.credited_minutes ? `랭킹에 <b>${fmtDur(s.credited_minutes)}</b> 반영돼요` : `${S.config.min_session_minutes}분 미만이라 랭킹에는 반영되지 않아요`)
-        : '연습 기록으로 저장됐어요 (이벤트 기간 외)'}</p>
-      ${st.total ? `<p class="hint" style="margin-top:4px">지금까지 누적 ${fmtDur(st.total + (s.credited_minutes || 0))}</p>` : ''}
+      <h3>${esc(r.sport_emoji)} ${esc(r.sport_name)} 기록 완료!</h3>
+      <div class="num">+${r.points}회</div>
+      <p class="muted">${!r.in_period ? '연습 기록으로 저장됐어요 (이벤트 기간 외)'
+        : members.length ? `함께한 <b>${esc(nameList(members))}</b>님도 각자 +${r.points}회 받았어요`
+        : '랭킹에 반영됐어요'}</p>
+      ${r.in_period ? `<p class="hint" style="margin-top:4px">지금까지 누적 ${st.total + r.points}회</p>` : ''}
     </div>
     <div class="row"><button class="btn ghost" data-rank>랭킹 보기</button><button class="btn primary" data-close>좋아요</button></div>`);
   sh.querySelector('[data-close]').onclick = () => closeSheet();
@@ -972,7 +890,7 @@ function adminSheet() {
   let code = '';
   let rows = [];
   const sh = openSheet(`<h3>운영진 메뉴</h3>
-    <p class="muted">부적절한 인증 기록을 무효 처리하고, 최종 순위를 내려받을 수 있어요.</p>
+    <p class="muted">부적절하거나 중복된 인증을 무효 처리하고, 최종 순위를 내려받을 수 있어요. 단체 기록은 전원이 함께 처리돼요.</p>
     <div class="row"><input class="input" id="a-code" type="password" placeholder="관리자 코드" style="flex:2"><button class="btn dark" data-go>확인</button></div>
     <div id="a-body"></div>`);
   const body = sh.querySelector('#a-body');
@@ -980,13 +898,15 @@ function adminSheet() {
     body.innerHTML = `<div class="row" style="margin-bottom:8px"><button class="btn ghost small" data-csv>📥 순위 CSV 다운로드</button><button class="btn ghost small" data-reload>새로고침</button></div>
       <p class="hint">최근 기록 ${rows.length}건</p>
       ${rows.map((s) => `<div class="admin-row ${s.status === 'void' ? 'void' : ''}">
-        <div class="s-body"><div class="s-title"><b>${esc(s.participant_name)}</b> <span>${esc(s.sport_emoji)} ${esc(s.sport_name)}</span>${sessionTags(s)}</div>
-          <small>${mdw(s.started_at)} ${hm(s.started_at)}${s.ended_at ? ` – ${hm(s.ended_at)} · ${fmtDur(s.minutes)}` : ' · 운동 중'}</small></div>
-        <div class="s-photos">${thumb(s.start_photo)}${thumb(s.end_photo)}</div>
-        <button class="btn small ${s.status === 'void' ? 'ghost' : 'danger'}" data-toggle="${esc(s.id)}" data-status="${s.status === 'void' ? 'ok' : 'void'}">${s.status === 'void' ? '복구' : '무효'}</button>
+        <div class="s-body"><div class="s-title"><b>${esc(s.creator_name)}</b> <span>${esc(s.sport_emoji)} ${esc(s.sport_name)}</span>
+          ${s.status === 'void' ? '<span class="tag red">무효</span>' : ''}${s.group_size > 1 ? `<span class="tag">👥 ${s.group_size}명</span>` : ''}${s.in_period ? '' : '<span class="tag gray">연습</span>'}</div>
+          <small>${mdw(s.day)} · ${timeAgo(s.created_at)} 등록</small>
+          ${s.group_size > 1 ? `<small>${esc(s.members.join(', '))}</small>` : ''}</div>
+        <div class="s-photos">${thumb(s.photo)}</div>
+        <button class="btn small ${s.status === 'void' ? 'ghost' : 'danger'}" data-toggle="${esc(s.item_id)}" data-status="${s.status === 'void' ? 'ok' : 'void'}">${s.status === 'void' ? '복구' : '무효'}</button>
       </div>`).join('')}`;
   };
-  const load = async () => { rows = await api.adminSessions(code); draw(); };
+  const load = async () => { rows = await api.adminRecords(code); draw(); };
   sh.querySelector('[data-go]').onclick = async (e) => {
     code = sh.querySelector('#a-code').value.trim();
     const btn = e.currentTarget; busy(btn, true);
@@ -1004,12 +924,12 @@ function adminSheet() {
     if (e.target.closest('[data-csv]')) {
       try {
         const board = await api.leaderboard(S.token, 'all');
-        const lines = [['순위', '이름', '인정시간(분)', '인정시간', '운동횟수', '운동일수']]
-          .concat(board.map((r) => [r.total_minutes ? r.rank : '', r.name, r.total_minutes, fmtDur(r.total_minutes), r.sessions, r.days]));
-        const csv = '﻿' + lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+        const lines = [['순위', '이름', '인정횟수', '기록 수', '단체 인증', '운동일수']]
+          .concat(board.map((r) => [r.total ? r.rank : '', r.name, r.total, r.records, r.groups, r.days]));
+        const csv = '\ufeff' + lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-        a.download = `겨울챌린지_순위_${ymd(new Date())}.csv`;
+        a.download = `겨울챌린지_순위_${todayKey()}.csv`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       } catch (err) { handleErr(err); }
@@ -1051,16 +971,12 @@ document.addEventListener('submit', async (e) => {
 // 운동 기록하기 입력값
 document.addEventListener('change', (e) => {
   if (e.target.id === 'f-date' && e.target.value) {
-    S.form.date = e.target.value > ymd(new Date()) ? ymd(new Date()) : e.target.value;
-    S.form.start = null; render();
+    S.form.date = e.target.value > todayKey() ? todayKey() : e.target.value;
+    render();
   }
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'f-memo') S.form.memo = e.target.value;
-  if (e.target.id === 'f-start' && e.target.value) {
-    S.form.start = e.target.value;
-    const el = $('#f-end'); if (el) el.textContent = `→ ${hm(formTimes().end)} 종료`;
-  }
 });
 
 // 탭바: 아래로 스크롤하면 숨고, 위로 올리면 나타남. 입력 중에도 숨김.
@@ -1077,14 +993,7 @@ window.addEventListener('scroll', () => {
 document.addEventListener('focusin', (e) => { if (e.target.matches('input:not([type=date]), textarea')) document.body.classList.add('typing'); });
 document.addEventListener('focusout', () => document.body.classList.remove('typing'));
 
-// 운동 중 타이머
-setInterval(() => {
-  if (!S.active) return;
-  const t = document.getElementById('timer');
-  if (t) t.textContent = clock(Date.now() - new Date(S.active.started_at));
-}, 1000);
-
-// 앱으로 돌아오면 최신 상태로 (다른 기기에서 종료했을 수도 있음)
+// 앱으로 돌아오면 최신 상태로
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || !S.me || $('#sheet-root').classList.contains('open')) return;
   try { applyBoot(await api.bootstrap(S.token)); render(); refreshAll(); } catch (e) { if (e.auth) logout(); }
