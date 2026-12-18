@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=20';
+import { getApi, isDemo } from './api.js?v=21';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -129,9 +129,11 @@ const vv = window.visualViewport;
 function fitSheet() {
   const root = $('#sheet-root');
   if (!vv || !root.classList.contains('open')) return;
-  root.style.top = `${vv.offsetTop}px`;
-  root.style.height = `${vv.height}px`;
   const kb = window.innerHeight - vv.height > 120;
+  // 키보드가 올라왔을 때만 보이는 영역에 맞춘다. 그 외엔 화면 전체에 고정
+  // (iOS는 위로 튕기는 스크롤 중에도 offsetTop 이 바뀌어, 따라가면 어두운 배경이 밀려 내려감)
+  root.style.top = kb ? `${Math.max(0, vv.offsetTop)}px` : '';
+  root.style.height = kb ? `${vv.height}px` : '';
   document.body.classList.toggle('kb-open', kb);
   if (kb) document.activeElement?.scrollIntoView?.({ block: 'center' });
 }
@@ -389,7 +391,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=20" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=21" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE).replace(' 겨울', '<br>겨울')}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -421,7 +423,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=20" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=21" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
@@ -741,7 +743,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=20" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=21" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -1260,6 +1262,7 @@ document.addEventListener('click', (e) => {
 function revealInput(el) {
   if (!el?.isConnected || document.activeElement !== el) return;
   if (el.closest('.dialog')) return;               // 확인 창은 fitDialog 가 위치를 잡는다
+  if (el.closest('.login')) return;                // 로그인 화면은 칸이 위쪽에 있어 iOS 기본 동작에 맡김 (겹치면 화면이 흔들림)
   if (el.closest('.sheet')) { el.scrollIntoView({ block: 'center' }); return; }  // 시트 안에서만 스크롤
   const r = el.getBoundingClientRect();
   const top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;

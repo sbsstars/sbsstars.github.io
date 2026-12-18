@@ -483,7 +483,7 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 /* PIN은 비밀번호 칸(type=password) 대신 글자만 가린다 → iOS 암호 자동완성 막대가 뜨지 않음 */
 .pin-input { -webkit-text-security: disc; text-security: disc; }
 .pin-input:placeholder-shown { -webkit-text-security: none; }
-body.typing #view { padding-bottom: 45vh; }
+body.typing #view:not(:has(.login)) { padding-bottom: 45vh; }
 .a-stats b i { font-style: normal; font-size: 13px; font-weight: 700; margin-left: 1px; }
 .a-stats small { display: block; line-height: 1.3; }
 
@@ -531,3 +531,6 @@ body.typing #view { padding-bottom: 45vh; }
 .guide-link b { flex: 1; font-size: 15px; font-weight: 750; }
 .guide-link svg { width: 18px; height: 18px; fill: none; stroke: var(--ink-3); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .guide-link:active { background: #F3EFE8; }
+
+/* 시트가 열려 있을 때 뒤 화면이 튕기거나 따라 스크롤되지 않게 */
+html:has(body.sheet-open), body.sheet-open { overscroll-behavior: none; }
