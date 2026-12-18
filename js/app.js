@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=5';
+import { getApi, isDemo } from './api.js?v=6';
 
 /* ================================================================== */
 /*  유틸                                                               */

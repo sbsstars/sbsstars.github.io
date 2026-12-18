@@ -28,6 +28,7 @@ body {
   font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", system-ui, sans-serif;
   font-size: 15px; line-height: 1.45; letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
+  word-break: keep-all; overflow-wrap: anywhere; /* 한글 단어 중간에서 줄바꿈 방지 */
 }
 button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; }
@@ -250,11 +251,14 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 /* ---------- 안내 ---------- */
 .poster { position: relative; overflow: hidden; border-radius: 28px; padding: 26px 22px 22px; color: #fff;
   background: radial-gradient(130% 110% at 100% 0%, var(--brand-2) 0%, var(--brand) 50%, #061A31 100%); }
-.poster .badge { position: absolute; right: -18px; top: -14px; width: 150px; height: 150px; opacity: .95; filter: drop-shadow(0 8px 20px rgba(0,0,0,.4)); }
-.poster::before { content: ""; position: absolute; width: 340px; height: 340px; right: -150px; bottom: -170px; border-radius: 50%; border: 3px solid rgba(255,255,255,.16); }
-.poster::after { content: ""; position: absolute; width: 3px; height: 100%; right: 20px; top: 0; background: rgba(255,255,255,.1); }
+.poster { text-align: center; padding-top: 22px; }
+.poster .badge { display: block; position: relative; z-index: 1; width: 132px; height: 132px; margin: 0 auto 12px; filter: drop-shadow(0 10px 22px rgba(0,0,0,.45)); }
+.poster .period { justify-content: center; }
+.poster .progress { text-align: left; }
+/* 센터 서클 + 하프라인 느낌 */
+.poster::before { content: ""; position: absolute; width: 230px; height: 230px; left: 50%; top: -30px; transform: translateX(-50%); border-radius: 50%; border: 2px solid rgba(255,255,255,.08); }
+.poster::after { content: ""; position: absolute; left: 0; right: 0; top: 85px; height: 2px; background: rgba(255,255,255,.06); }
 .poster .eyebrow { color: var(--gold-2); }
-.poster h1 { max-width: 68%; }
 .poster h1 { font-size: 27px; font-weight: 850; line-height: 1.22; letter-spacing: -0.03em; margin: 8px 0 10px; position: relative; }
 .poster p { opacity: .93; font-size: 14.5px; position: relative; }
 .poster .period { display: inline-flex; gap: 6px; margin-top: 16px; background: rgba(255,255,255,.1); padding: 8px 12px; border-radius: 12px; font-weight: 750; font-size: 14px; position: relative; }
