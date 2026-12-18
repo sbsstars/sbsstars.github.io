@@ -45,7 +45,10 @@ const ICON = {
   left: '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>',
   right: '<svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
 };
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 
 /* ================================================================== */
 /*  상태                                                               */
@@ -62,6 +65,8 @@ const S = {
   feed: null,
   cal: (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })(),
   day: ymd(new Date()),
+  // 홈 '운동 기록하기' 입력값 (다시 그려져도 유지)
+  form: { date: ymd(new Date()), dur: Number(localStorage.getItem('wc_dur')) || 60, start: null, file: null, preview: null, memo: '' },
 };
 
 /* ================================================================== */
@@ -76,24 +81,76 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
 }
 
+// 시트는 ✕ 버튼, 바깥 탭, 아래로 스와이프, 휴대폰 '뒤로가기' 로 닫힌다
 let onSheetClose = null;
+let sheetHist = false; // 시트용 history 항목을 쌓았는지
+let ignorePop = 0;     // 우리가 직접 history.back() 한 횟수
 function openSheet(html, { onClose } = {}) {
-  closeSheet(true);
   const root = $('#sheet-root');
-  root.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${html}</div>`;
+  onSheetClose = null;
+  root.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-head"><div class="grabber"></div><button class="sheet-x" type="button" aria-label="닫기">${ICON.x}</button></div>
+    <div class="sheet-body">${html}</div></div>`;
   root.classList.add('open');
+  document.body.classList.add('sheet-open');
+  const sheet = root.querySelector('.sheet');
   root.querySelector('.backdrop').onclick = () => closeSheet();
+  sheet.querySelector('.sheet-x').onclick = () => closeSheet();
+  swipeToClose(sheet);
   onSheetClose = onClose || null;
-  return root.querySelector('.sheet');
+  if (!sheetHist) { history.pushState({ sheet: 1 }, ''); sheetHist = true; }
+  return sheet;
 }
 function closeSheet(silent) {
   const root = $('#sheet-root');
   if (!root.classList.contains('open')) return;
   root.classList.remove('open');
   root.innerHTML = '';
+  document.body.classList.remove('sheet-open');
+  if (sheetHist) { sheetHist = false; ignorePop++; history.back(); }
   const f = onSheetClose; onSheetClose = null;
   if (!silent && f) f();
 }
+function swipeToClose(sheet) {
+  const body = sheet.querySelector('.sheet-body');
+  let y0 = null, dy = 0, t0 = 0, drag = false;
+  const reset = () => { sheet.style.transition = 'transform .2s ease'; sheet.style.transform = ''; };
+  sheet.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    if (!e.target.closest('.sheet-head') && body.scrollTop > 0) return;
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); drag = false;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!drag) {
+      if (dy < -4) { y0 = null; return; }   // 위로 = 내용 스크롤
+      if (dy < 10) return;
+      drag = true; sheet.style.transition = 'none';
+    }
+    e.preventDefault();
+    sheet.style.transform = `translate(-50%, ${dy - 10}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (!drag) return;
+    const fast = dy / Math.max(1, Date.now() - t0) > 0.5;
+    if (dy > 120 || (fast && dy > 40)) {
+      sheet.style.transition = 'transform .18s ease-in';
+      sheet.style.transform = 'translate(-50%, 100%)';
+      setTimeout(() => { if (sheet.isConnected) closeSheet(); }, 170);
+    } else reset();
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+}
+window.addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop--; return; }
+  const lb = document.querySelector('.lightbox');
+  if (lb) { lb.remove(); if (sheetHist) history.pushState({ sheet: 1 }, ''); return; }
+  if (sheetHist) { sheetHist = false; closeSheet(); }
+});
 function confirmSheet(title, desc, okText = '확인', danger = false) {
   return new Promise((resolve) => {
     const sh = openSheet(`<h3>${title}</h3><p class="muted">${desc}</p>
@@ -111,7 +168,7 @@ function busy(btn, on) {
 function lightbox(id) {
   const el = document.createElement('div');
   el.className = 'lightbox';
-  el.innerHTML = `<img src="${esc(api.photoUrl(id, 1600))}" alt="인증 사진">`;
+  el.innerHTML = `<img src="${esc(api.photoUrl(id, 1600))}" alt="인증 사진"><button class="lb-x" aria-label="닫기">${ICON.x}</button>`;
   el.onclick = () => el.remove();
   document.body.appendChild(el);
 }
@@ -160,7 +217,11 @@ async function processPhoto(file, label) {
     ctx.font = `800 ${Math.round(fs * 0.72)}px "Pretendard Variable", -apple-system, sans-serif`;
     ctx.fillStyle = '#FF8A4C';
     ctx.fillText('WINTER CHALLENGE', fs * 0.8, h - fs * 1.75);
-    ctx.font = `700 ${fs}px "Pretendard Variable", -apple-system, sans-serif`;
+    let fs2 = fs;
+    ctx.font = `700 ${fs2}px "Pretendard Variable", -apple-system, sans-serif`;
+    while (fs2 > 10 && ctx.measureText(label).width > w - fs * 1.6) {
+      fs2 -= 1; ctx.font = `700 ${fs2}px "Pretendard Variable", -apple-system, sans-serif`;
+    }
     ctx.fillStyle = '#fff';
     ctx.fillText(label, fs * 0.8, h - fs * 0.6);
     return cv.toDataURL('image/jpeg', 0.82);
@@ -252,7 +313,6 @@ const thumb = (id) => (id ? `<img class="thumb" src="${esc(api.photoUrl(id, 200)
 function sessionTags(s) {
   const t = [];
   if (s.status === 'void') t.push('<span class="tag red">무효</span>');
-  if (s.is_manual) t.push('<span class="tag">직접입력</span>');
   if (s.status === 'ok' && s.ended_at) {
     if (!s.in_period) t.push('<span class="tag gray">연습 · 랭킹 미반영</span>');
     else if (s.credited_minutes === 0) t.push(`<span class="tag gray">${S.config.min_session_minutes}분 미만</span>`);
@@ -289,9 +349,9 @@ function viewLogin() {
     </div>
     <form id="login-form" class="card stack" autocomplete="off">
       <label class="field">초대코드<input name="code" required placeholder="공지된 코드를 입력하세요" value="${esc(S.code || '')}" autocapitalize="characters"></label>
-      <label class="field">이름<input name="name" required maxlength="20" placeholder="실명으로 입력해 주세요"></label>
+      <label class="field">이름<input name="name" required maxlength="20" placeholder="실명으로 입력해 주세요" value="${esc(localStorage.getItem('wc_name') || '')}"></label>
       <button class="btn primary big" type="submit">참여하기</button>
-      <p class="hint">같은 이름으로 다시 들어오면 기존 기록이 이어져요.<br>동명이인은 ‘홍길동(개발)’처럼 구분해 주세요.</p>
+      <p class="hint">한 번 들어오면 이 기기에서는 로그인이 유지돼요.<br>같은 이름으로 다시 들어오면 기존 기록이 이어져요.<br>동명이인은 ‘홍길동(개발)’처럼 구분해 주세요.</p>
       ${isDemo ? '<span class="demo-badge">데모 모드 · 초대코드 <b>DEMO</b></span>' : ''}
     </form>
   </div>`;
@@ -321,7 +381,7 @@ function viewHome() {
   </header>
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요. 다른 참가자는 가짜 데이터예요.</div>' : ''}
 
-  ${S.active ? liveCard() : startCard()}
+  ${S.active ? liveCard() : logCard()}
 
   <section class="stats">
     <div class="stat accent"><small>인정 운동시간</small><b>${durHtml(st.total)}</b></div>
@@ -347,19 +407,63 @@ function viewHome() {
   </section>`;
 }
 
-function startCard() {
+/* ---------- 운동 기록하기 (홈 메인) ---------- */
+const DUR_QUICK = [30, 60, 90, 120];
+const parseDay = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+function formStart() {
+  const f = S.form;
+  if (f.start) return f.start;
+  if (f.date === ymd(new Date())) {
+    // 오늘이면 '방금 끝낸 운동' 기준으로 시작 시각을 잡아준다 (10분 단위 내림)
+    const d = new Date(Date.now() - f.dur * 60000);
+    if (ymd(d) !== f.date) return '00:00';
+    return `${pad(d.getHours())}:${pad(Math.floor(d.getMinutes() / 10) * 10)}`;
+  }
+  return '19:00';
+}
+function formTimes() {
+  const start = new Date(`${S.form.date}T${formStart()}`);
+  return { start, end: new Date(start.getTime() + S.form.dur * 60000) };
+}
+function dateLabel(k) {
+  const today = ymd(new Date()), yest = ymd(new Date(Date.now() - DAY));
+  return k === today ? '오늘' : k === yest ? '어제' : `${parseDay(k).getMonth() + 1}/${parseDay(k).getDate()}`;
+}
+function logCard() {
+  const f = S.form;
   const cur = currentSport();
-  const off = S.config && !inEvent();
-  return `<section class="card start">
-    <h2>어떤 운동을 하나요?</h2>
-    <p class="muted">시작할 때 한 장, 끝날 때 한 장 인증 사진을 찍어요.</p>
+  const { start, end } = formTimes();
+  const today = ymd(new Date()), yest = ymd(new Date(Date.now() - DAY));
+  const other = f.date !== today && f.date !== yest;
+  const off = S.config && !inEvent(start);
+  return `<section class="card log" id="log">
+    <div class="card-head"><h2>운동 기록하기</h2>
+      <button class="btn ghost small" data-action="start">⏱️ 타이머로 재기</button></div>
     <div class="chips">
       ${S.sports.map((s) => `<button class="chip ${cur && s.id === cur.id ? 'on' : ''}" data-action="sport" data-id="${s.id}">${esc(s.emoji)} ${esc(s.name)}</button>`).join('')}
       <button class="chip add" data-action="add-sport">＋ 종목 추가</button>
     </div>
-    ${off ? `<div class="notice">ℹ️ <span>지금은 이벤트 기간이 아니라 <b>연습 기록</b>으로 저장돼요. (랭킹 미반영)</span></div>` : ''}
-    <button class="btn primary big" data-action="start">📸 시작 사진 찍고 운동 시작</button>
-    <button class="link" data-action="manual">버튼 누르는 걸 깜빡했나요? 직접 추가하기</button>
+    <div class="f-row"><span class="f-lbl">날짜</span>
+      <div class="seg">
+        <button class="${f.date === today ? 'on' : ''}" data-action="f-date" data-day="${today}">오늘</button>
+        <button class="${f.date === yest ? 'on' : ''}" data-action="f-date" data-day="${yest}">어제</button>
+        <label class="seg-date ${other ? 'on' : ''}">📅 ${other ? dateLabel(f.date) : '다른 날'}<input type="date" id="f-date" value="${f.date}" max="${today}"></label>
+      </div></div>
+    <div class="f-row"><span class="f-lbl">운동 시간</span>
+      <div class="stepper">
+        <button data-action="f-dur" data-d="-10" aria-label="10분 줄이기">−</button>
+        <b>${fmtDur(f.dur)}</b>
+        <button data-action="f-dur" data-d="10" aria-label="10분 늘리기">＋</button>
+      </div></div>
+    <div class="quick">${DUR_QUICK.map((m) => `<button class="${f.dur === m ? 'on' : ''}" data-action="f-dur" data-set="${m}">${fmtDur(m)}</button>`).join('')}</div>
+    <div class="f-row"><span class="f-lbl">시작 시각</span>
+      <span class="time-wrap"><input type="time" id="f-start" class="time-in" value="${formStart()}"><span class="hint" id="f-end">→ ${hm(end)} 종료</span></span></div>
+    <button type="button" class="photo-drop ${f.preview ? 'filled' : ''}" data-action="f-photo">
+      ${f.preview ? `<img src="${f.preview}" alt=""><span class="re">다시 선택</span>` : '<span class="ic">📸</span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이게 찍어주세요</small>'}
+    </button>
+    <input class="input" id="f-memo" maxlength="60" placeholder="메모 (선택) 예: 퇴근 후 회사 앞 헬스장" value="${esc(f.memo)}">
+    ${off ? '<div class="notice">ℹ️ <span>이벤트 기간이 아닌 날이라 <b>연습 기록</b>으로 저장돼요. (랭킹 미반영)</span></div>' : ''}
+    <button class="btn primary big" data-action="f-save">기록 저장하기</button>
   </section>`;
 }
 
@@ -422,6 +526,7 @@ function viewCal() {
   </section>
   <section class="card">
     <div class="card-head"><h2>${mdw(S.day)}</h2><span class="sub">${map[S.day]?.min ? fmtDur(map[S.day].min) : ''}</span></div>
+    ${S.day <= todayKey ? `<button class="btn ghost small add-day" data-action="log-day" data-day="${S.day}">＋ 이 날 운동 기록하기</button>` : ''}
     ${S.mine === null ? '<div class="skeleton" style="height:60px"></div>'
       : sel.length ? `<div class="list">${sel.map((s) => sessionItem(s)).join('')}</div>`
       : `<div class="empty"><span class="big-emoji">🗓️</span>이 날은 기록이 없어요</div>`}
@@ -486,13 +591,15 @@ function viewFeed() {
   ${f.live.length ? `<div class="hint" style="font-weight:700;color:var(--ink-2)">🔥 지금 운동 중 ${f.live.length}명</div>
     <div class="live-strip">${f.live.map((l) => `<div class="live-pill">${avatar(l.name)}<span>${esc(l.name)} ${esc(l.sport_emoji)} <span class="hint">${timeAgo(l.started_at).replace(' 전', '째')}</span></span></div>`).join('')}</div>` : ''}
   ${f.items.length ? f.items.map((s) => {
-    const photos = [s.start_photo && ['START', s.start_photo, hm(s.started_at), ''], s.end_photo && ['END', s.end_photo, hm(s.ended_at), 'end']].filter(Boolean);
+    const photos = s.is_manual
+      ? [s.start_photo || s.end_photo].filter(Boolean).map((id) => ['인증', id, '', 'end'])
+      : [s.start_photo && ['START', s.start_photo, hm(s.started_at), ''], s.end_photo && ['END', s.end_photo, hm(s.ended_at), 'end']].filter(Boolean);
     return `<article class="card feed-card">
       <div class="feed-head">${avatar(s.participant_name)}
-        <div class="who"><b>${esc(s.participant_name)}</b><small>${esc(s.sport_emoji)} ${esc(s.sport_name)} · ${timeAgo(s.ended_at)}${s.is_manual ? ' · 직접입력' : ''}</small></div>
+        <div class="who"><b>${esc(s.participant_name)}</b><small>${esc(s.sport_emoji)} ${esc(s.sport_name)} · ${s.is_manual ? `${mdw(s.started_at)} ${hm(s.started_at)}` : timeAgo(s.ended_at)}</small></div>
         <span class="feed-dur">${fmtDur(s.minutes)}</span></div>
       ${photos.length ? `<div class="feed-photos ${photos.length === 1 ? 'one' : ''}">${photos.map(([t, id, time, c]) =>
-        `<div class="ph"><img src="${esc(api.photoUrl(id, 600))}" data-action="photo" data-id="${esc(id)}" loading="lazy" alt=""><span class="${c}">${t} ${time}</span></div>`).join('')}</div>` : ''}
+        `<div class="ph"><img src="${esc(api.photoUrl(id, 600))}" data-action="photo" data-id="${esc(id)}" loading="lazy" alt=""><span class="${c}">${t}${time ? ` ${time}` : ''}</span></div>`).join('')}</div>` : ''}
       ${s.memo ? `<p class="muted" style="margin-top:10px">${esc(s.memo)}</p>` : ''}
     </article>`;
   }).join('') : '<section class="card"><div class="empty"><span class="big-emoji">📷</span>아직 올라온 운동 인증이 없어요.<br>첫 번째 주인공이 되어보세요!</div></section>'}`;
@@ -534,18 +641,19 @@ function viewInfo() {
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>📸 인증 방법</h2></div>
+    <div class="card-head"><h2>📸 기록 방법</h2></div>
     <ol class="steps" style="margin:0;padding:0">
-      <li><span><b>종목 선택 후 ‘운동 시작’</b><small>시작 인증 사진을 찍으면 타이머가 시작돼요.</small></span></li>
-      <li><span><b>운동 끝나면 ‘종료’</b><small>종료 인증 사진을 찍으면 운동 시간이 저장돼요.</small></span></li>
-      <li><span><b>깜빡했다면 직접 추가</b><small>홈 화면 하단에서 시간과 사진을 직접 입력할 수 있어요.</small></span></li>
+      <li><span><b>홈에서 ‘운동 기록하기’</b><small>종목·날짜·운동 시간·시작 시각을 고르세요.</small></span></li>
+      <li><span><b>인증 사진 1장</b><small>운동 중이거나 운동한 곳이 보이는 사진이면 돼요. 앨범 사진도 OK.</small></span></li>
+      <li><span><b>저장하면 랭킹에 바로 반영</b><small>지난 날짜도 캘린더에서 날짜를 눌러 기록할 수 있어요.</small></span></li>
     </ol>
+    <p class="hint" style="margin-top:12px">⏱️ 실시간으로 재고 싶다면 ‘타이머로 재기’로 시작·종료 사진을 찍어 기록할 수도 있어요.</p>
   </section>
 
   <section class="card">
     <div class="card-head"><h2>규칙</h2></div>
     <ul class="rules">
-      <li>사진에는 이름·시각이 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
+      <li>사진에는 이름·종목·운동 시각이 자동으로 새겨져요. 운동하는 모습이나 장소가 보이게 찍어주세요.</li>
       <li>${c.min_session_minutes}분 미만 기록은 랭킹에 반영되지 않아요.</li>
       <li>1회 기록은 최대 ${fmtDur(c.max_session_minutes)}까지 인정돼요.</li>
       <li>이벤트 기간(${dot(start)}~${dot(endIncl)}) 밖의 기록은 연습 기록으로만 남아요.</li>
@@ -573,7 +681,14 @@ function render() {
   const bar = $('#tabbar');
   if (!S.me) { bar.hidden = true; view.innerHTML = viewLogin(); return; }
   bar.hidden = false;
+  bar.classList.remove('away');
+  const chipX = $('.log .chips')?.scrollLeft;
   view.innerHTML = VIEWS[S.tab]();
+  const chips = $('.log .chips');
+  if (chips) {
+    if (chipX != null) chips.scrollLeft = chipX;
+    else { const on = chips.querySelector('.on'); if (on && on.offsetLeft > chips.clientWidth - 60) chips.scrollLeft = on.offsetLeft - 18; }
+  }
   bar.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
 }
 const rerender = (...tabs) => { if (S.me && tabs.includes(S.tab)) render(); };
@@ -602,7 +717,20 @@ function applyBoot(b) {
   if (!S.sports.some((s) => s.id === S.selSport)) S.selSport = S.sports[0]?.id ?? null;
 }
 
+// 로그인 링크(?k=토큰&c=초대코드) — iOS 홈 화면 앱은 Safari와 저장소가 달라서 이 링크로 로그인을 넘겨준다
+function takeLoginLink() {
+  const q = new URLSearchParams(location.search);
+  const k = q.get('k');
+  if (!k) return;
+  if (/^[0-9a-f-]{36}$/i.test(k)) {
+    S.token = k; localStorage.setItem('wc_token', k);
+    if (q.get('c')) { S.code = q.get('c'); localStorage.setItem('wc_code', S.code); }
+  }
+  history.replaceState(null, '', location.pathname);
+}
+
 async function boot() {
+  takeLoginLink();
   try {
     api = await getApi();
   } catch (e) {
@@ -619,6 +747,7 @@ async function boot() {
   }
   render();
   refreshAll();
+  navigator.storage?.persist?.().catch(() => {});
 }
 
 function logout() {
@@ -753,69 +882,71 @@ const actions = {
     };
   },
 
-  manual() {
-    const now = new Date();
-    const cur = currentSport();
-    const photos = {};
-    const sh = openSheet(`<h3>운동 기록 직접 추가</h3>
-      <p class="muted">시작·종료 버튼을 깜빡했을 때 사용해요. 인증 사진은 1장 이상 필요해요.</p>
-      <label class="field">종목<select id="m-sport">${S.sports.map((s) => `<option value="${s.id}" ${cur && s.id === cur.id ? 'selected' : ''}>${esc(s.emoji)} ${esc(s.name)}</option>`).join('')}</select></label>
-      <label class="field">날짜<input type="date" id="m-date" value="${ymd(now)}" max="${ymd(now)}"></label>
-      <div class="row"><label class="field">시작<input type="time" id="m-start" value="${pad(Math.max(0, now.getHours() - 1))}:00"></label>
-        <label class="field">종료<input type="time" id="m-end" value="${pad(now.getHours())}:00"></label></div>
-      <div class="photo-slots">
-        <button type="button" class="slot" data-slot="start"><span>＋</span>시작 사진</button>
-        <button type="button" class="slot" data-slot="end"><span>＋</span>종료 사진</button>
-      </div>
-      <label class="field">메모 (선택)<input id="m-memo" maxlength="60" placeholder="예: 퇴근 후 회사 앞 헬스장"></label>
-      <button class="btn primary big" data-ok>저장하기</button>`);
-    sh.querySelectorAll('[data-slot]').forEach((b) => {
-      b.onclick = () => {
-        const k = b.dataset.slot;
-        pickPhoto(false).then(async (f) => {
-          if (!f) return;
-          try {
-            photos[k] = await processPhoto(f, `${S.me.name} · 직접입력 ${k === 'start' ? '시작' : '종료'} · 업로드 ${stamp()}`);
-            b.innerHTML = `<img src="${photos[k]}" alt="">`; b.classList.add('filled');
-          } catch (e) { handleErr(e); }
-        });
-      };
+  /* 운동 기록하기 폼 */
+  'f-date'(el) { S.form.date = el.dataset.day; S.form.start = null; render(); },
+  'f-dur'(el) {
+    const f = S.form;
+    f.dur = el.dataset.set ? Number(el.dataset.set) : Math.min(S.config.max_session_minutes, Math.max(10, f.dur + Number(el.dataset.d)));
+    localStorage.setItem('wc_dur', f.dur);
+    render();
+  },
+  'f-photo'() {
+    pickPhoto(false).then((file) => {
+      if (!file) return;
+      if (S.form.preview) URL.revokeObjectURL(S.form.preview);
+      S.form.file = file; S.form.preview = URL.createObjectURL(file);
+      render();
     });
-    sh.querySelector('[data-ok]').onclick = async (e) => {
-      const d = sh.querySelector('#m-date').value, s = sh.querySelector('#m-start').value, en = sh.querySelector('#m-end').value;
-      if (!d || !s || !en) return toast('날짜와 시간을 입력해 주세요');
-      const start = new Date(`${d}T${s}`);
-      let end = new Date(`${d}T${en}`);
-      if (end <= start) end = new Date(end.getTime() + DAY); // 자정을 넘긴 운동
-      if (end > new Date()) return toast('아직 오지 않은 시간은 기록할 수 없어요');
-      if (!photos.start && !photos.end) return toast('인증 사진을 1장 이상 올려 주세요');
-      // 업로드 전에 겹침 여부를 미리 확인 (최종 판단은 서버)
-      const clash = (S.mine || []).some((x) => x.status === 'ok' && new Date(x.started_at) < end && (x.ended_at ? new Date(x.ended_at) : Infinity) > start);
-      if (clash) return toast('이미 기록된 운동 시간과 겹쳐요. 시간을 확인해 주세요.');
-      const btn = e.currentTarget; busy(btn, true);
-      try {
-        const [sp, ep] = await Promise.all([
-          photos.start ? api.uploadPhoto(photos.start, uploadMeta('manual-start')) : null,
-          photos.end ? api.uploadPhoto(photos.end, uploadMeta('manual-end')) : null,
-        ]);
-        await api.addManual(S.token, {
-          sportId: Number(sh.querySelector('#m-sport').value), start: start.toISOString(), end: end.toISOString(),
-          startPhoto: sp, endPhoto: ep, memo: sh.querySelector('#m-memo').value.trim(),
-        });
-        closeSheet(true); toast(`${fmtDur((end - start) / 60000)} 기록을 추가했어요`);
-        S.day = ymd(start); refreshAll();
-      } catch (err) { handleErr(err); busy(btn, false); }
-    };
+  },
+  async 'f-save'(el) {
+    const f = S.form;
+    const sport = currentSport();
+    if (!sport) return toast('종목을 선택해 주세요');
+    const { start, end } = formTimes();
+    if (isNaN(start)) return toast('시작 시각을 확인해 주세요');
+    if (end > new Date(Date.now() + 60000)) return toast('아직 끝나지 않은 시간이에요. 시작 시각이나 운동 시간을 확인해 주세요.');
+    if (!f.file) return toast('인증 사진을 1장 추가해 주세요');
+    const clash = (S.mine || []).find((x) => x.status === 'ok' && new Date(x.started_at) < end && (x.ended_at ? new Date(x.ended_at) : Infinity) > start);
+    if (clash) return toast(`${hm(clash.started_at)}${clash.ended_at ? `–${hm(clash.ended_at)}` : ''} ${clash.sport_name} 기록과 시간이 겹쳐요`);
+    busy(el, true);
+    try {
+      const dataUrl = await processPhoto(f.file, `${S.me.name} · ${sport.emoji} ${sport.name} · ${dot(start)} ${hm(start)}–${hm(end)}`);
+      const photoId = await api.uploadPhoto(dataUrl, uploadMeta('log'));
+      const saved = await api.addManual(S.token, {
+        sportId: sport.id, start: start.toISOString(), end: end.toISOString(), startPhoto: photoId, endPhoto: '', memo: f.memo.trim(),
+      });
+      if (f.preview) URL.revokeObjectURL(f.preview);
+      Object.assign(f, { date: ymd(new Date()), start: null, file: null, preview: null, memo: '' });
+      S.day = ymd(start);
+      render(); refreshAll();
+      showDone(saved);
+    } catch (err) { handleErr(err); busy(el, false); }
+  },
+  'log-day'(el) {
+    S.form.date = el.dataset.day; S.form.start = null;
+    actions.tab({ dataset: { tab: 'home' } });
+    requestAnimationFrame(() => $('#log')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   },
 
   a2hs() {
-    openSheet(`<h3>홈 화면에 앱 추가하기</h3>
-      <p class="muted">앱처럼 아이콘을 눌러 바로 열 수 있어요.</p>
-      <div class="card" style="box-shadow:none;background:#F7F4EF"><b>🍎 iPhone (Safari)</b>
-        <p class="muted" style="margin-top:6px">하단 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b> → 추가</p></div>
-      <div class="card" style="box-shadow:none;background:#F7F4EF"><b>🤖 Android (Chrome)</b>
+    if (isStandalone()) {
+      openSheet(`<h3>이미 앱으로 쓰고 있어요 👍</h3><p class="muted">홈 화면 아이콘으로 열면 로그인이 계속 유지돼요.</p>
+        <button class="btn ghost big" data-close>확인</button>`).querySelector('[data-close]').onclick = () => closeSheet();
+      return;
+    }
+    const sh = openSheet(`<h3>홈 화면에 앱 추가하기</h3>
+      <p class="muted">아이콘을 눌러 앱처럼 바로 열 수 있고, <b>로그인도 유지</b>돼요.</p>
+      ${isIOS ? `<div class="card" style="box-shadow:none;background:#F7F4EF"><b>🍎 iPhone (Safari)</b>
+        <p class="muted" style="margin-top:6px"><b>이 창을 띄운 채로</b> 하단 <b>공유 버튼(□↑)</b> → <b>홈 화면에 추가</b> → 추가</p>
+        <p class="hint" style="margin-top:6px">지금 주소에 내 로그인 정보가 담겨 있어서, 추가한 앱에서 다시 로그인할 필요가 없어요. 이 주소는 다른 사람에게 공유하지 마세요.</p></div>`
+      : `<div class="card" style="box-shadow:none;background:#F7F4EF"><b>🤖 Android (Chrome)</b>
         <p class="muted" style="margin-top:6px">우측 상단 <b>⋮ 메뉴</b> → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b></p></div>
-      <button class="btn ghost big" data-close>확인</button>`).querySelector('[data-close]').onclick = () => closeSheet();
+        <div class="card" style="box-shadow:none;background:#F7F4EF"><b>🍎 iPhone</b>
+        <p class="muted" style="margin-top:6px">Safari로 열고 이 메뉴를 다시 눌러주세요.</p></div>`}
+      <button class="btn ghost big" data-close>확인</button>`);
+    sh.querySelector('[data-close]').onclick = () => closeSheet();
+    // 시트가 열린 동안만 주소에 로그인 정보를 넣는다 (닫으면 뒤로가기로 원래 주소로 돌아감)
+    if (isIOS) history.replaceState({ sheet: 1 }, '', `${location.pathname}?k=${S.token}${S.code ? `&c=${encodeURIComponent(S.code)}` : ''}`);
   },
 
   admin() { adminSheet(); },
@@ -908,12 +1039,43 @@ document.addEventListener('submit', async (e) => {
     S.token = r.token; S.code = code;
     localStorage.setItem('wc_token', r.token);
     localStorage.setItem('wc_code', code);
+    localStorage.setItem('wc_name', r.name);
+    navigator.storage?.persist?.().catch(() => {});
     applyBoot(await api.bootstrap(S.token));
     S.tab = 'home';
     render(); refreshAll();
     toast(`환영해요, ${r.name}님! 🏀`);
   } catch (err) { handleErr(err); busy(btn, false); }
 });
+
+// 운동 기록하기 입력값
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'f-date' && e.target.value) {
+    S.form.date = e.target.value > ymd(new Date()) ? ymd(new Date()) : e.target.value;
+    S.form.start = null; render();
+  }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'f-memo') S.form.memo = e.target.value;
+  if (e.target.id === 'f-start' && e.target.value) {
+    S.form.start = e.target.value;
+    const el = $('#f-end'); if (el) el.textContent = `→ ${hm(formTimes().end)} 종료`;
+  }
+});
+
+// 탭바: 아래로 스크롤하면 숨고, 위로 올리면 나타남. 입력 중에도 숨김.
+let lastY = 0;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY, bar = $('#tabbar');
+  const atBottom = window.innerHeight + y >= document.documentElement.scrollHeight - 8;
+  if (y < 60 || atBottom) bar.classList.remove('away');
+  else if (y > lastY + 6) bar.classList.add('away');
+  else if (y < lastY - 6) bar.classList.remove('away');
+  else return;
+  lastY = y;
+}, { passive: true });
+document.addEventListener('focusin', (e) => { if (e.target.matches('input:not([type=date]), textarea')) document.body.classList.add('typing'); });
+document.addEventListener('focusout', () => document.body.classList.remove('typing'));
 
 // 운동 중 타이머
 setInterval(() => {
