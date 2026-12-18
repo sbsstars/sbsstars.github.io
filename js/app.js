@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=6';
+import { getApi, isDemo } from './api.js?v=7';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -251,10 +251,10 @@ const eventPhase = () => {
 function ddayChip() {
   const ph = eventPhase();
   const days = (a, b) => Math.round((parseDay(a) - parseDay(b)) / DAY);
-  if (ph === 'before') return `<span class="dday">이벤트 시작 <b>D-${days(evStart(), todayKey())}</b></span>`;
+  if (ph === 'before') return `<span class="dday"><span class="dd-l">이벤트 시작 </span><b>D-${days(evStart(), todayKey())}</b></span>`;
   if (ph === 'during') {
     const left = days(evEnd(), todayKey()) - 1;
-    return `<span class="dday">종료까지 <b>${left === 0 ? 'D-DAY' : `D-${left}`}</b></span>`;
+    return `<span class="dday"><span class="dd-l">종료까지 </span><b>${left === 0 ? 'D-DAY' : `D-${left}`}</b></span>`;
   }
   return '<span class="dday">이벤트 종료 · <b>3월 시상</b></span>';
 }
@@ -353,23 +353,23 @@ function viewHome() {
   const wTotal = week.reduce((a, w) => a + w.n, 0);
 
   return `
-  <div class="brand"><img src="icons/emblem.svg" alt=""><b>SBS STARS</b><span>Winter Challenge 2027</span></div>
-  <header class="top">
-    <div>
+  <header class="hero">
+    <div class="hero-top">
+      <img class="hero-emblem" src="icons/emblem.svg" alt="">
+      <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
-      <h1>${esc(S.me.name)}님,<br>오늘도 땀 흘려볼까요?</h1>
+      <button class="hero-me" data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
     </div>
-    <button data-action="tab" data-tab="info" aria-label="내 정보">${avatar(S.me.name)}</button>
+    <h1 class="hero-hi">${esc(S.me.name)}님,<br>${today.length ? '오늘 운동 완료! 🔥' : '오늘도 땀 흘려볼까요?'}</h1>
+    <div class="hero-stats">
+      <div><small>인정 횟수</small><b>${st.total}<i>회</i></b></div>
+      <div><small>단체 인증</small><b>${st.groups}<i>번</i></b></div>
+      <div data-action="tab" data-tab="rank"><small>내 순위 ›</small><b>${st.rank && st.total ? `${st.rank.rank}<i>위</i>` : '–'}</b>${st.participants ? `<em>/ ${st.participants}명</em>` : ''}</div>
+    </div>
   </header>
   ${isDemo ? '<div class="demo-strip">🧪 데모 모드 — 기록은 이 브라우저에만 저장돼요. 다른 참가자는 가짜 데이터예요.</div>' : ''}
 
   ${logCard()}
-
-  <section class="stats">
-    <div class="stat accent"><small>인정 횟수</small><b>${st.total}<i>회</i></b></div>
-    <div class="stat"><small>단체 인증</small><b>${st.groups}<i>번</i></b></div>
-    <div class="stat" data-action="tab" data-tab="rank"><small>내 순위</small><b>${st.rank && st.total ? `${st.rank.rank}<i>위</i>` : '–'}</b>${st.participants ? `<i>/ ${st.participants}명</i>` : ''}</div>
-  </section>
 
   <section class="card">
     <div class="card-head"><h2>이번 주</h2><span class="sub">${wTotal}회</span></div>
