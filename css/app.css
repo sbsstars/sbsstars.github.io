@@ -482,4 +482,4 @@ body.kb-open .sheet-body > p.muted, body.kb-open .p-search .hint { display: none
 /* PIN은 비밀번호 칸(type=password) 대신 글자만 가린다 → iOS 암호 자동완성 막대가 뜨지 않음 */
 .pin-input { -webkit-text-security: disc; text-security: disc; }
 .pin-input:placeholder-shown { -webkit-text-security: none; }
-body.typing .login { padding-bottom: 45vh; }
+body.typing #view { padding-bottom: 45vh; }

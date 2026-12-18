@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=11';
+import { getApi, isDemo } from './api.js?v=12';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -111,10 +111,16 @@ function fitSheet() {
   root.style.height = `${vv.height}px`;
   const kb = window.innerHeight - vv.height > 120;
   document.body.classList.toggle('kb-open', kb);
-  if (kb) document.activeElement?.scrollIntoView?.({ block: 'nearest' });
+  if (kb) document.activeElement?.scrollIntoView?.({ block: 'center' });
 }
-vv?.addEventListener('resize', fitSheet);
-vv?.addEventListener('scroll', fitSheet);
+// 확인 창도 키보드를 뺀 보이는 영역 가운데에 놓는다
+function fitDialog() {
+  const el = document.querySelector('.dialog-root');
+  if (!vv || !el) return;
+  el.style.top = `${vv.offsetTop}px`; el.style.height = `${vv.height}px`; el.style.bottom = 'auto';
+}
+vv?.addEventListener('resize', () => { fitSheet(); fitDialog(); });
+vv?.addEventListener('scroll', () => { fitSheet(); fitDialog(); });
 
 function swipeToClose(sheet) {
   const body = sheet.querySelector('.sheet-body');
@@ -166,6 +172,7 @@ function openDialog(html) {
   el.className = 'dialog-root';
   el.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">${html}</div>`;
   document.body.appendChild(el);
+  fitDialog();
   requestAnimationFrame(() => el.classList.add('show'));
   el.onclick = (e) => { if (e.target === el) closeDialog(); };
   return el.querySelector('.dialog');
@@ -1106,10 +1113,21 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('#admin [data-a]');
   if (el && S.tab === 'admin') adminAction(el);
 });
-// 로그인 칸을 누르면 키보드가 올라온 뒤 그 칸이 보이도록 올린다 (iOS)
+// 입력칸을 누르면 키보드가 다 올라온 뒤 그 칸이 보이는 영역 가운데로 오게 한다 (iOS는 키보드·도구막대가 칸을 덮기 쉬움)
+function revealInput(el) {
+  if (!el?.isConnected || document.activeElement !== el) return;
+  if (el.closest('.dialog')) return;               // 확인 창은 fitDialog 가 위치를 잡는다
+  if (el.closest('.sheet')) { el.scrollIntoView({ block: 'center' }); return; }  // 시트 안에서만 스크롤
+  const r = el.getBoundingClientRect();
+  const top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;
+  const want = top + h / 2 - r.height / 2;          // 보이는 영역의 가운데
+  if (r.top < top + 60 || r.bottom > top + h - 70) window.scrollBy({ top: r.top - want, behavior: 'smooth' });
+}
 document.addEventListener('focusin', (e) => {
-  if (!e.target.closest?.('#login-form') || !e.target.matches('input')) return;
-  setTimeout(() => e.target.scrollIntoView({ block: 'center', behavior: 'smooth' }), 350);
+  const el = e.target;
+  if (!el.matches?.('input:not([type=date]):not([type=file]), textarea')) return;
+  setTimeout(() => revealInput(el), 120);
+  setTimeout(() => revealInput(el), 450);           // 키보드 애니메이션이 끝난 뒤 한 번 더
 });
 // PIN 칸은 숫자만, 4자리 넘으면 자르기
 document.addEventListener('input', (e) => {
