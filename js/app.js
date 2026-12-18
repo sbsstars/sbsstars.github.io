@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=3';
+import { getApi, isDemo } from './api.js?v=4';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -82,6 +82,7 @@ function openSheet(html, { onClose } = {}) {
     <div class="sheet-body">${html}</div></div>`;
   root.classList.add('open');
   document.body.classList.add('sheet-open');
+  fitSheet();
   const sheet = root.querySelector('.sheet');
   root.querySelector('.backdrop').onclick = () => closeSheet();
   sheet.querySelector('.sheet-x').onclick = () => closeSheet();
@@ -95,11 +96,26 @@ function closeSheet(silent) {
   if (!root.classList.contains('open')) return;
   root.classList.remove('open');
   root.innerHTML = '';
-  document.body.classList.remove('sheet-open');
+  root.style.top = ''; root.style.height = '';
+  document.body.classList.remove('sheet-open', 'kb-open');
   if (sheetHist) { sheetHist = false; ignorePop++; history.back(); }
   const f = onSheetClose; onSheetClose = null;
   if (!silent && f) f();
 }
+// iOS는 키보드가 올라와도 화면 크기가 그대로라 시트가 키보드 뒤로 숨는다 → 보이는 영역에 맞춘다
+const vv = window.visualViewport;
+function fitSheet() {
+  const root = $('#sheet-root');
+  if (!vv || !root.classList.contains('open')) return;
+  root.style.top = `${vv.offsetTop}px`;
+  root.style.height = `${vv.height}px`;
+  const kb = window.innerHeight - vv.height > 120;
+  document.body.classList.toggle('kb-open', kb);
+  if (kb) document.activeElement?.scrollIntoView?.({ block: 'nearest' });
+}
+vv?.addEventListener('resize', fitSheet);
+vv?.addEventListener('scroll', fitSheet);
+
 function swipeToClose(sheet) {
   const body = sheet.querySelector('.sheet-body');
   let y0 = null, dy = 0, t0 = 0, drag = false;
@@ -837,10 +853,11 @@ async function peopleSheet() {
   const sel = new Set(f.members);
   const apply = () => { f.members = [...sel]; render(); };
   const sh = openSheet(`<h3>함께한 사람</h3>
-    <p class="muted">같이 운동한 동호회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증이에요.</p>
-    <input class="input" id="p-q" placeholder="이름 검색 또는 새 이름 입력" autocomplete="off">
+    <div class="p-search"><input class="input" id="p-q" type="search" name="wc-member-search" placeholder="🔍 검색하거나 새로 입력"
+      autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+      <p class="hint">같이 운동한 동호회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증!</p></div>
     <div id="p-list" class="p-list"><div class="skeleton" style="height:120px"></div></div>
-    <button class="btn primary big" data-ok>선택 완료</button>`, { onClose: apply });
+    <button class="btn primary big p-ok" data-ok>선택 완료</button>`, { onClose: apply });
   const q = sh.querySelector('#p-q'), list = sh.querySelector('#p-list'), ok = sh.querySelector('[data-ok]');
   const draw = () => {
     const term = q.value.trim();
@@ -861,7 +878,12 @@ async function peopleSheet() {
     draw();
   };
   q.oninput = draw;
-  q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); (list.querySelector('[data-new]') || list.querySelector('[data-n]:not(.on)'))?.click(); } };
+  q.onkeydown = (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (q.value.trim()) (list.querySelector('[data-new]') || list.querySelector('[data-n]:not(.on)'))?.click();
+    else q.blur();
+  };
   ok.onclick = () => { closeSheet(true); apply(); };
   draw();
   if (!S.people) {
