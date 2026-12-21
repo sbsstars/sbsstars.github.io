@@ -3,14 +3,14 @@
 //  - 버전 번호(?v=)가 붙은 CSS/JS/이미지는 저장본 먼저 → 버전이 바뀌면 주소가 달라져 새로 받음
 //  - 기록·랭킹(Supabase), 사진 업로드(Apps Script), 드라이브 사진은 건드리지 않음
 // 배포할 때 index.html·app.js 와 함께 아래 V 값도 같이 올린다.
-const V = '?v=22';
+const V = '?v=23';
 const CACHE = 'wc-' + V.slice(3);
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest', 'js/config.js',
   'css/app.css' + V, 'js/app.js' + V, 'js/api.js' + V, 'img/stars-badge.svg' + V,
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
-const CDN = ['esm.sh', 'cdn.jsdelivr.net'];
+const CDN = ['cdn.jsdelivr.net'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));

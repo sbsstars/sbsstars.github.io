@@ -33,13 +33,20 @@ function toError(e) {
 /*  Supabase + Google Drive(Apps Script)                               */
 /* ------------------------------------------------------------------ */
 async function supabaseApi() {
-  const { createClient } = await import('https://esm.sh/@supabase/supabase-js@2');
-  const sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  // 함수 호출(RPC)만 쓰므로 무거운 supabase-js 라이브러리 없이 바로 호출한다 (첫 실행이 빨라짐)
+  const base = CONFIG.SUPABASE_URL.replace(/\/+$/, '').replace(/\/rest\/v1$/, '') + '/rest/v1/rpc/';
+  const headers = { apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' };
   const rpc = async (fn, args = {}) => {
-    const { data, error } = await sb.rpc(fn, args);
-    if (error) throw toError(error);
+    let res;
+    try {
+      res = await fetch(base + fn, { method: 'POST', headers, body: JSON.stringify(args) });
+    } catch {
+      throw new Error('인터넷 연결을 확인해 주세요.');
+    }
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = { message: text }; }
+    if (!res.ok) throw toError(data || { message: `서버 오류 (${res.status})` });
     return data;
   };
   return {
@@ -77,7 +84,7 @@ async function supabaseApi() {
       if (!json?.ok) throw new Error('사진 업로드 실패: ' + (json?.error || res.status));
       return json.id;
     },
-    photoUrl: (id, w = 800) => (id ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${w}` : ''),
+    photoUrl: (id, w = 600) => (id ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${w}` : ''),
   };
 }
 

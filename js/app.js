@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=22';
+import { getApi, isDemo } from './api.js?v=23';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -241,7 +241,11 @@ function busy(btn, on) {
 function lightbox(id) {
   const el = document.createElement('div');
   el.className = 'lightbox';
-  el.innerHTML = `<img src="${esc(api.photoUrl(id, 1600))}" alt="인증 사진"><button class="lb-x" aria-label="닫기">${ICON.x}</button>`;
+  // 이미 받아 둔 피드 크기 사진을 먼저 보여주고, 큰 사진이 받아지면 바꿔 끼운다
+  el.innerHTML = `<img src="${esc(api.photoUrl(id, 600))}" alt="인증 사진"><button class="lb-x" aria-label="닫기">${ICON.x}</button>`;
+  const big = new Image();
+  big.onload = () => { const im = el.querySelector('img'); if (im) im.src = big.src; };
+  big.src = api.photoUrl(id, 1200);
   el.onclick = () => el.remove();
   document.body.appendChild(el);
 }
@@ -272,7 +276,7 @@ async function processPhoto(file, label) {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('사진을 읽을 수 없어요')); i.src = url; });
-    const max = isDemo ? 720 : 1280;
+    const max = isDemo ? 720 : 1080;   // 1080px면 폰 화면에 충분하고 업로드가 가벼움
     const r = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.round(img.naturalWidth * r), h = Math.round(img.naturalHeight * r);
     const cv = document.createElement('canvas');
@@ -296,13 +300,33 @@ async function processPhoto(file, label) {
     }
     ctx.fillStyle = '#fff';
     ctx.fillText(label, fs * 0.8, h - fs * 0.6);
-    return cv.toDataURL('image/jpeg', 0.82);
+    return cv.toDataURL('image/jpeg', 0.8);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
 const uploadMeta = (kind) => ({ code: S.code, name: S.me.name, kind });
+
+// 사진은 고르는 즉시 뒤에서 미리 올려 둔다 → '저장'을 누르면 기록만 남기면 돼서 빠름
+// 워터마크 문구(종목·날짜·인원)가 바뀌면 그 문구로 다시 올린다.
+function photoLabel() {
+  const f = S.form, sport = currentSport();
+  const size = (f.group ? f.members.length : 0) + 1;
+  return `${S.me.name} · ${sport ? `${sport.emoji} ${sport.name}` : ''} · ${dot(f.date)}${size > 1 ? ` · 단체 ${size}명` : ''}`;
+}
+function prepareUpload() {
+  const f = S.form;
+  if (!f.file || !currentSport()) return null;
+  const label = photoLabel(), kind = f.group && f.members.length ? 'group' : 'solo';
+  const key = label;
+  if (f.upload?.key === key && f.upload.file === f.file) return f.upload.p;
+  const file = f.file;
+  const p = processPhoto(file, label).then((dataUrl) => api.uploadPhoto(dataUrl, uploadMeta(kind)));
+  p.catch(() => {});                                  // 실패하면 저장할 때 다시 시도
+  f.upload = { key, file, p };
+  return p;
+}
 
 /* ================================================================== */
 /*  계산                                                               */
@@ -391,7 +415,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=22" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=23" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -423,7 +447,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=22" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=23" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
@@ -743,7 +767,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=22" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=23" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -1002,6 +1026,7 @@ const actions = {
       if (S.form.preview) URL.revokeObjectURL(S.form.preview);
       S.form.file = file; S.form.preview = URL.createObjectURL(file);
       render();
+      prepareUpload();
     });
   },
   async 'f-save'(el) {
@@ -1015,12 +1040,12 @@ const actions = {
     if (!f.file) return toast('인증 사진을 1장 추가해 주세요');
     busy(el, true);
     try {
-      const size = members.length + 1;
-      const dataUrl = await processPhoto(f.file, `${S.me.name} · ${sport.emoji} ${sport.name} · ${dot(f.date)}${size > 1 ? ` · 단체 ${size}명` : ''}`);
-      const photo = await api.uploadPhoto(dataUrl, uploadMeta(size > 1 ? 'group' : 'solo'));
+      let photo;
+      try { photo = await prepareUpload(); }
+      catch { f.upload = null; photo = await prepareUpload(); }   // 미리 올리기가 실패했으면 한 번 더
       const saved = await api.addRecord(S.token, { sportId: sport.id, day: f.date, photo, memo: f.memo.trim(), members });
       if (f.preview) URL.revokeObjectURL(f.preview);
-      Object.assign(f, { date: todayKey(), file: null, preview: null, memo: '', members: [] });
+      Object.assign(f, { date: todayKey(), file: null, preview: null, memo: '', members: [], upload: null });
       S.day = saved.day;
       S.tab = 'home'; window.scrollTo({ top: 0 });
       render(); refreshAll();
