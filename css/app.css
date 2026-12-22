@@ -537,3 +537,9 @@ body.typing #view:not(:has(.login)) { padding-bottom: 45vh; }
 
 /* 시트가 열려 있을 때 뒤 화면이 튕기거나 따라 스크롤되지 않게 */
 html:has(body.sheet-open), body.sheet-open { overscroll-behavior: none; }
+
+/* 검색이 있는 시트는 높이를 고정 → 결과 개수에 따라 시트가 커졌다 작아졌다 하지 않음 */
+.sheet.tall { height: 86%; }
+.sheet.tall .sheet-body { flex: 1; }
+body.kb-open .sheet.tall { height: 100%; }
+.sheet.tall .p-ok { margin-top: auto; }

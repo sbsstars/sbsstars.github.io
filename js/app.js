@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=23';
+import { getApi, isDemo } from './api.js?v=24';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -94,10 +94,10 @@ document.addEventListener('touchmove', (e) => {
   if (e.target.closest?.('.backdrop, .dialog-root') && !e.target.closest('.dialog')) e.preventDefault();
 }, { passive: false });
 
-function openSheet(html, { onClose } = {}) {
+function openSheet(html, { onClose, tall } = {}) {
   const root = $('#sheet-root');
   onSheetClose = null;
-  root.innerHTML = `<div class="backdrop"></div><div class="sheet" role="dialog" aria-modal="true">
+  root.innerHTML = `<div class="backdrop"></div><div class="sheet${tall ? ' tall' : ''}" role="dialog" aria-modal="true">
     <div class="sheet-head"><div class="grabber"></div><button class="sheet-x" type="button" aria-label="닫기">${ICON.x}</button></div>
     <div class="sheet-body">${html}</div></div>`;
   root.classList.add('open');
@@ -415,7 +415,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=23" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=24" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -447,7 +447,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=23" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=24" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
@@ -548,13 +548,17 @@ function searchSports(q) {
     return { s, score };
   }).filter((x) => x.score).sort((a, b) => b.score - a.score).map((x) => x.s);
 }
+// 이름 검색: 글자 일부 또는 초성(ㄱㄴ)으로
+function nameMatch(name, term) {
+  return name.includes(term) || (/^[ㄱ-ㅎ]+$/.test(term) && choseong(name).includes(term));
+}
 function sportSheet() {
   const cur = currentSport();
   const used = new Set((S.mine || []).map((r) => r.sport_id));
   const sh = openSheet(`<h3>종목 찾기</h3>
     <div class="p-search"><input class="input" id="sp-q" type="search" placeholder="🔍 종목 검색 (예: 웨이트, ㅂㄷ)"
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></div>
-    <div id="sp-list"></div>`);
+    <div id="sp-list"></div>`, { tall: true });
   const q = sh.querySelector('#sp-q'), list = sh.querySelector('#sp-list');
   const tile = (s) => `<button class="sp-tile ${cur && s.id === cur.id ? 'on' : ''}" data-id="${s.id}"><span>${esc(s.emoji)}</span><b>${esc(s.name)}</b></button>`;
   const draw = () => {
@@ -767,7 +771,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=23" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=24" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>
@@ -1092,12 +1096,12 @@ async function peopleSheet() {
       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
       <p class="hint">같이 운동한 STARS 회원을 골라주세요. 나 포함 ${G().min}명 이상이면 단체 인증!</p></div>
     <div id="p-list" class="p-list"><div class="skeleton" style="height:120px"></div></div>
-    <button class="btn primary big p-ok" data-ok>선택 완료</button>`, { onClose: apply });
+    <button class="btn primary big p-ok" data-ok>선택 완료</button>`, { onClose: apply, tall: true });
   const q = sh.querySelector('#p-q'), list = sh.querySelector('#p-list'), ok = sh.querySelector('[data-ok]');
   const draw = () => {
     const term = q.value.trim();
     const all = [...new Set([...(S.people || []).map((p) => p.name), ...sel])].sort((a, b) => a.localeCompare(b));
-    const shown = term ? all.filter((n) => n.includes(term)) : all;
+    const shown = term ? all.filter((n) => nameMatch(n, term)) : all;
     list.innerHTML = `${shown.map((n) => `<button class="p-row ${sel.has(n) ? 'on' : ''}" data-n="${esc(n)}">${avatar(n, 'sm')}<span><b>${esc(n)}</b></span><span class="p-ck">${sel.has(n) ? '✓' : ''}</span></button>`).join('')
         || (term ? `<div class="empty">‘${esc(term)}’ 회원을 찾을 수 없어요.<br><small>등록된 STARS 회원만 고를 수 있어요. 운영진에게 등록을 요청하세요.</small></div>`
                  : '<div class="empty">아직 다른 회원이 없어요.</div>')}`;
@@ -1160,7 +1164,22 @@ function adminPeople() {
   if (!A.people) return '<div class="skeleton" style="height:200px"></div>';
   const people = A.people;
   const pins = people.filter((p) => p.has_pin).length, idle = people.filter((p) => !p.records).length;
-  const shown = A.term ? people.filter((p) => p.name.includes(A.term)) : people;
+  const shown = A.term ? people.filter((p) => nameMatch(p.name, A.term)) : people;
+  return `<div class="a-stats"><div><b>${people.length}<i>명</i></b><small>전체 회원</small></div><div><b>${pins}<i>명</i></b><small>로그인 완료</small></div><div><b>${idle}<i>명</i></b><small>아직 기록 없는 회원</small></div></div>
+    <section class="card stack">
+      <div class="card-head"><h2>회원 등록</h2></div>
+      <textarea class="input a-names" id="a-names" rows="3" placeholder="이름을 입력하세요. 여러 명은 줄바꿈이나 쉼표로 구분해요."></textarea>
+      <button class="btn primary" data-a="add">등록하기</button>
+      <p class="hint">처음 들어올 때 입력한 4자리가 그 회원의 PIN이 돼요.</p>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>회원 목록</h2><span class="sub" id="a-count">${shown.length}명</span></div>
+      <input class="input" id="a-q" type="search" placeholder="🔍 회원 검색 (이름·초성)" value="${esc(A.term)}" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
+      <div class="p-admin-list" id="a-list">${adminPeopleRows(shown)}</div>
+      <p class="hint" style="margin-top:10px">이름을 누르면 이름 변경·PIN 초기화·삭제를 할 수 있어요.</p>
+    </section>`;
+}
+function adminPeopleRows(shown) {
   const row = (p) => `<div class="p-admin ${A.open === p.id ? 'open' : ''}">
       <div class="p-admin-main" data-a="open" data-id="${esc(p.id)}">${avatar(p.name, 'sm')}<div><b>${esc(p.name)}</b>
         <small>${p.total}회 인정 · 기록 ${p.records}건${p.last_day ? ` · 최근 ${mdw(p.last_day)}` : ''}</small></div>
@@ -1170,19 +1189,7 @@ function adminPeople() {
         ${p.has_pin || p.locked ? `<button class="btn small ghost" data-a="reset" data-id="${esc(p.id)}" data-name="${esc(p.name)}">PIN 초기화</button>` : ''}
         <button class="btn small danger" data-a="del" data-id="${esc(p.id)}" data-name="${esc(p.name)}" data-n="${p.records}">삭제</button></div>` : ''}
     </div>`;
-  return `<div class="a-stats"><div><b>${people.length}<i>명</i></b><small>전체 회원</small></div><div><b>${pins}<i>명</i></b><small>로그인 완료</small></div><div><b>${idle}<i>명</i></b><small>아직 기록 없는 회원</small></div></div>
-    <section class="card stack">
-      <div class="card-head"><h2>회원 등록</h2></div>
-      <textarea class="input a-names" id="a-names" rows="3" placeholder="이름을 입력하세요. 여러 명은 줄바꿈이나 쉼표로 구분해요."></textarea>
-      <button class="btn primary" data-a="add">등록하기</button>
-      <p class="hint">처음 들어올 때 입력한 4자리가 그 회원의 PIN이 돼요.</p>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>회원 목록</h2><span class="sub">${shown.length}명</span></div>
-      <input class="input" id="a-q" type="search" placeholder="🔍 회원 검색" value="${esc(A.term)}" autocomplete="off">
-      <div class="p-admin-list">${shown.map(row).join('') || '<div class="empty">회원이 없어요.</div>'}</div>
-      <p class="hint" style="margin-top:10px">이름을 누르면 이름 변경·PIN 초기화·삭제를 할 수 있어요.</p>
-    </section>`;
+  return shown.map(row).join('') || '<div class="empty">회원이 없어요.</div>';
 }
 function adminNotice() {
   return `<section class="card stack">
@@ -1306,15 +1313,22 @@ document.addEventListener('input', (e) => {
   const v = e.target.value.replace(/\D/g, '').slice(0, 4);
   if (v !== e.target.value) e.target.value = v;
 });
+// 검색하는 동안 목록 높이를 유지 → 결과가 줄어도 화면 길이가 그대로라 스크롤이 튀지 않음
+document.addEventListener('focusin', (e) => {
+  if (e.target.id !== 'a-q') return;
+  const l = $('#a-list'); if (l && !l.style.minHeight) l.style.minHeight = `${l.offsetHeight}px`;
+});
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'a-q') { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Enter' && e.target.id === 'a-code') $('[data-a="go"]')?.click();
 });
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'a-q') return;
+  // 목록만 바꿔 끼운다: 화면 전체를 다시 그리면 입력칸이 새로 만들어져 한글 조합이 깨지고 화면이 튐
   A.term = e.target.value.trim();
-  const pos = e.target.selectionStart;
-  adminDraw();
-  const q = $('#a-q'); q.focus(); q.setSelectionRange(pos, pos);
+  const shown = A.term ? A.people.filter((p) => nameMatch(p.name, A.term)) : A.people;
+  $('#a-list').innerHTML = adminPeopleRows(shown);
+  $('#a-count').textContent = `${shown.length}명`;
 });
 
 /* ================================================================== */
