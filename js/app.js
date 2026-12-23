@@ -1,5 +1,5 @@
 import { CONFIG } from './config.js';
-import { getApi, isDemo } from './api.js?v=24';
+import { getApi, isDemo } from './api.js?v=25';
 
 /* ================================================================== */
 /*  유틸                                                               */
@@ -415,7 +415,7 @@ function recordItem(r) {
 function viewLogin() {
   return `<div class="login">
     <div class="login-hero">
-      <img class="login-badge" src="img/stars-badge.svg?v=24" alt="SBS STARS">
+      <img class="login-badge" src="img/stars-badge.svg?v=25" alt="SBS STARS">
       <p class="eyebrow">SBS STARS · Winter Challenge 2027</p>
       <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
       <span class="pill">1.1 – 2.28 · 운동 횟수 랭킹전</span>
@@ -447,7 +447,7 @@ function viewHome() {
   return `
   <header class="hero">
     <div class="hero-top">
-      <img class="hero-emblem" src="img/stars-badge.svg?v=24" alt="">
+      <img class="hero-emblem" src="img/stars-badge.svg?v=25" alt="">
       <div class="hero-club"><b>SBS STARS</b><span>Winter Challenge</span></div>
       ${ddayChip()}
       <button class="hero-menu" data-action="menu" aria-label="메뉴">${ICON.menu}</button>
@@ -771,7 +771,7 @@ function viewInfo() {
   return `
   <div class="admin-head"><button class="icon-btn" data-action="menu-back" aria-label="뒤로">${ICON.left}</button><h1>내 정보 · 안내</h1></div>
   <section class="poster">
-    <img class="badge" src="img/stars-badge.svg?v=24" alt="SBS STARS">
+    <img class="badge" src="img/stars-badge.svg?v=25" alt="SBS STARS">
     <p class="eyebrow">SBS STARS · 농구 동호회</p>
     <h1>${esc(CONFIG.EVENT_TITLE)}</h1>
     <p>추운 겨울에도 멈추지 않는 STARS.<br>두 달 동안 가장 많이 운동한 사람은 누구?</p>

@@ -3,7 +3,7 @@
 //  - 버전 번호(?v=)가 붙은 CSS/JS/이미지는 저장본 먼저 → 버전이 바뀌면 주소가 달라져 새로 받음
 //  - 기록·랭킹(Supabase), 사진 업로드(Apps Script), 드라이브 사진은 건드리지 않음
 // 배포할 때 index.html·app.js 와 함께 아래 V 값도 같이 올린다.
-const V = '?v=24';
+const V = '?v=25';
 const CACHE = 'wc-' + V.slice(3);
 const PRECACHE = [
   './', 'index.html', 'manifest.webmanifest', 'js/config.js',
